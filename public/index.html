@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Conduit — Signal Path token sheet</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d1117'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2334d5ee'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/tokens.css" />
+    <style>
+      /* Token sheet is a PROOF surface (Design Loop step 3), not a shipped component.
+         It consumes semantic tokens via var(--color-*) only — no raw hex here. */
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--color-bg);
+        color: var(--color-text-1);
+        font-family: var(--font-body);
+        line-height: 1.6;
+        padding: calc(var(--spacing) * 8);
+      }
+      h1, h2 { font-family: var(--font-display); letter-spacing: var(--tracking-tight); margin: 0; }
+      h1 { font-size: var(--text-3xl); }
+      h2 {
+        font-size: var(--text-sm); text-transform: uppercase;
+        letter-spacing: var(--tracking-label); color: var(--color-text-3);
+        font-family: var(--font-mono); font-weight: 500;
+        margin: calc(var(--spacing) * 9) 0 calc(var(--spacing) * 3);
+        padding-bottom: calc(var(--spacing) * 2);
+        border-bottom: 1px solid var(--color-border);
+      }
+      .mono { font-family: var(--font-mono); }
+      header {
+        display: flex; align-items: baseline; gap: calc(var(--spacing) * 4);
+        justify-content: space-between; flex-wrap: wrap;
+      }
+      .sub { color: var(--color-text-2); font-size: var(--text-sm); max-width: 65ch; }
+      .toggle {
+        font-family: var(--font-mono); font-size: var(--text-sm);
+        background: var(--color-surface-2); color: var(--color-text-1);
+        border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
+        padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3); cursor: pointer;
+        transition: box-shadow var(--duration-fast) var(--ease-out);
+      }
+      .toggle:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+      .row { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); }
+      .swatch {
+        width: 84px; border-radius: var(--radius-sm); overflow: hidden;
+        border: 1px solid var(--color-border); font-size: 11px;
+      }
+      .swatch .chip { height: 44px; }
+      .swatch .lbl { padding: 4px 6px; background: var(--color-surface-1); color: var(--color-text-3); font-family: var(--font-mono); }
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: calc(var(--spacing) * 4); }
+      .card {
+        background: var(--color-surface-1); border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg); padding: calc(var(--spacing) * 4); box-shadow: var(--shadow-2);
+      }
+      .pill {
+        display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono);
+        font-size: var(--text-xs); padding: 3px 9px; border-radius: var(--radius-pill);
+      }
+      .dot { width: 8px; height: 8px; border-radius: var(--radius-pill); }
+      .cable {
+        height: 6px; border-radius: var(--radius-pill); background: var(--color-primary);
+        box-shadow: var(--glow-signal); margin: 12px 0;
+        animation: pulse var(--duration-slower) var(--ease-spring) infinite alternate;
+      }
+      @keyframes pulse { from { opacity: 0.45; transform: scaleX(0.85); } to { opacity: 1; transform: scaleX(1); } }
+      .readout { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+      .scale-row { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--color-border); padding: 6px 0; }
+      .scale-row .k { font-family: var(--font-mono); color: var(--color-text-3); width: 4rem; font-size: var(--text-xs); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Conduit · Signal Path</h1>
+        <p class="sub">Lab-wide design token base (Design Loop step 3). Dark-first, OKLCH scales, signal-cyan accent. This page consumes semantic tokens only, to prove the tokens resolve and remap across themes.</p>
+      </div>
+      <button class="toggle" id="t" aria-label="Toggle color theme">theme: dark</button>
+    </header>
+
+    <h2>Type pairing</h2>
+    <div class="cards">
+      <div class="card">
+        <div style="font-family: var(--font-display); font-size: var(--text-4xl); letter-spacing: var(--tracking-tight);">Bricolage</div>
+        <div class="sub mono">display · Bricolage Grotesque</div>
+      </div>
+      <div class="card">
+        <div style="font-family: var(--font-body); font-size: var(--text-2xl);">Refined body text</div>
+        <div class="sub mono">body · Geist</div>
+      </div>
+      <div class="card">
+        <div class="readout" style="font-size: var(--text-2xl);">0000320193-24-000123</div>
+        <div class="sub mono">mono · Geist Mono · accession no.</div>
+      </div>
+    </div>
+
+    <h2>Semantic surfaces &amp; text</h2>
+    <div class="cards">
+      <div class="card" style="background: var(--color-bg);"><div>bg</div><div class="sub">text-1 / text-2 / text-3</div><div style="color: var(--color-text-3);">tertiary meta</div></div>
+      <div class="card"><div>surface-1</div><div class="sub">panel</div></div>
+      <div class="card" style="background: var(--color-surface-2);"><div>surface-2</div><div class="sub">raised control</div></div>
+      <div class="card">
+        <div>accent + focus</div>
+        <div class="cable"></div>
+        <a href="#" style="color: var(--color-accent-text);">citation link</a>
+      </div>
+    </div>
+
+    <h2>Signal state pills</h2>
+    <div class="row">
+      <span class="pill" style="background: color-mix(in oklab, var(--color-success) 18%, transparent); color: var(--color-success);"><span class="dot" style="background: var(--color-success);"></span>cache HIT</span>
+      <span class="pill" style="background: color-mix(in oklab, var(--color-info) 18%, transparent); color: var(--color-info);"><span class="dot" style="background: var(--color-info);"></span>MISS · fetched</span>
+      <span class="pill" style="background: color-mix(in oklab, var(--color-warning) 18%, transparent); color: var(--color-warning);"><span class="dot" style="background: var(--color-warning);"></span>budget breather · retry 4s</span>
+      <span class="pill" style="background: color-mix(in oklab, var(--color-danger) 18%, transparent); color: var(--color-danger);"><span class="dot" style="background: var(--color-danger);"></span>upstream unavailable</span>
+      <span class="pill readout" style="background: var(--color-surface-2); color: var(--color-readout-400);">p95 42ms</span>
+    </div>
+
+    <h2>Accent scale · signal cyan (205)</h2>
+    <div class="row" id="accent"></div>
+    <h2>Neutral scale (240)</h2>
+    <div class="row" id="neutral"></div>
+    <h2>Chart categorical (colorblind-aware, max 6)</h2>
+    <div class="row" id="chart"></div>
+
+    <h2>Radii (role-assigned, not uniform)</h2>
+    <div class="row" id="radii"></div>
+    <h2>Type scale</h2>
+    <div id="typescale"></div>
+
+    <script>
+      const html = document.documentElement;
+      const btn = document.getElementById("t");
+      btn.addEventListener("click", () => {
+        const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        html.setAttribute("data-theme", next);
+        btn.textContent = "theme: " + next;
+      });
+      const cs = getComputedStyle(html);
+      const build = (id, names, prop) => {
+        const el = document.getElementById(id);
+        names.forEach((n) => {
+          const v = cs.getPropertyValue(n).trim();
+          const d = document.createElement("div");
+          d.className = "swatch";
+          d.innerHTML = `<div class="chip" style="background:${v}"></div><div class="lbl">${n.replace("--color-","").replace("--radius-","")}</div>`;
+          el.appendChild(d);
+        });
+      };
+      const steps = [50,100,200,300,400,500,600,700,800,900,950];
+      build("accent", steps.map((s)=>`--color-accent-${s}`));
+      build("neutral", steps.map((s)=>`--color-neutral-${s}`));
+      build("chart", [1,2,3,4,5,6].map((s)=>`--chart-cat-${s}`));
+      // radii demo
+      const rEl = document.getElementById("radii");
+      ["none","xs","sm","md","lg","xl","pill"].forEach((r)=>{
+        const v = cs.getPropertyValue(`--radius-${r}`).trim();
+        const d = document.createElement("div");
+        d.className = "swatch";
+        d.innerHTML = `<div class="chip" style="background:var(--color-primary);border-radius:${v}"></div><div class="lbl">${r} · ${v}</div>`;
+        rEl.appendChild(d);
+      });
+      // type scale
+      const tEl = document.getElementById("typescale");
+      ["xs","sm","base","lg","xl","2xl","3xl","4xl","5xl"].forEach((t)=>{
+        const v = cs.getPropertyValue(`--text-${t}`).trim();
+        const row = document.createElement("div");
+        row.className = "scale-row";
+        row.innerHTML = `<span class="k">${t}</span><span style="font-size:${v};font-family:var(--font-display)">Signal Path ${v}</span>`;
+        tEl.appendChild(row);
+      });
+    </script>
+  </body>
+</html>

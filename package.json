@@ -16,6 +16,8 @@
     "lint": "eslint .",
     "migrate:generate": "drizzle-kit generate",
     "migrate": "wrangler d1 migrations apply conduit --local",
+    "build:css": "tailwindcss -i src/styles/theme.css -o public/tokens.css",
+    "check:contrast": "node scripts/check-contrast.mjs",
     "cf-typegen": "wrangler types",
     "deploy": "node scripts/deploy-guard.mjs",
     "predeploy": "node scripts/deploy-guard.mjs"
@@ -24,6 +26,7 @@
     "@cloudflare/vitest-pool-workers": "^0.9.9",
     "@cloudflare/workers-types": "^4.20250906.0",
     "@eslint/js": "^9.36.0",
+    "@tailwindcss/cli": "^4.3.2",
     "drizzle-kit": "^0.31.5",
     "eslint": "^9.36.0",
     "typescript": "^5.9.2",

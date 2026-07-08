@@ -16,6 +16,14 @@ workers_dev = false
 [observability]
 enabled = true
 
+# ─── Static assets (Design Loop token sheet + future playground) ────────────────
+# Serving a static directory does NOT create a publish target: `workers_dev = false`
+# and the absence of [[routes]]/custom-domain above still mean `wrangler deploy` has
+# nowhere to publish. This block only enables local `wrangler dev` to serve the token
+# sheet at `/` (proof that the Signal Path tokens resolve). Deploy stays blocked.
+[assets]
+directory = "./public"
+
 # ─── Bindings ──────────────────────────────────────────────────────────────────
 [[d1_databases]]
 binding = "DB"
