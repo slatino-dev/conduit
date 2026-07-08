@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { EdgarClient } from "./edgar/client";
 import { durableObjectBudget } from "./edgar/budget";
 import { ConduitError } from "./edgar/errors";
-import { runGetFilingSection, runResolveCompany } from "./tools/runner";
+import { runGetFilingSection, runListFilings, runResolveCompany } from "./tools/runner";
 import {
   clientIdentify,
   corsBaseline,
@@ -89,6 +89,13 @@ api.post("/dev/tools/get_filing_section", async (c) => {
 api.post("/dev/tools/resolve_company", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const result = await runResolveCompany(body, toolContext(c));
+  if (result.ok) return c.json(result.output, 200);
+  return problemResponse(c, result.error);
+});
+
+api.post("/dev/tools/list_filings", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const result = await runListFilings(body, toolContext(c));
   if (result.ok) return c.json(result.output, 200);
   return problemResponse(c, result.error);
 });

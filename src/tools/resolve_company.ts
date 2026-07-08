@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CIK_RE, KV_TTL_SECONDS } from "../edgar/config";
+import { padCik10 } from "../edgar/cik";
 import { EntityNotFound, QueryInvalid, UpstreamUnavailable } from "../edgar/errors";
 import { paramsHash } from "../util/ids";
 import type { ToolContext } from "./context";
@@ -73,14 +74,6 @@ const submissionsHeaderSchema = z.object({
     .default([]),
 });
 
-/** Zero-pad a numeric CIK to the 10-digit form used in every SEC path. */
-function pad10(cik: string | number): string {
-  const digits = String(cik);
-  // Defense-in-depth (invariant #2): must pass the CIK charset gate before it reaches a URL.
-  if (!CIK_RE.test(digits)) throw new QueryInvalid("CIK segment failed charset gate");
-  return digits.padStart(10, "0");
-}
-
 function tickerMapUrl(): URL {
   return new URL("https://www.sec.gov/files/company_tickers.json");
 }
@@ -116,7 +109,7 @@ interface Match {
 /** Resolve the query to a CIK, fetching the ticker map only for non-CIK queries. */
 async function resolveToCik(query: string, ctx: ToolContext): Promise<Match> {
   if (CIK_RE.test(query)) {
-    return { cik10: pad10(query), matchedOn: "cik", alternates: [], upstreamCount: 0 };
+    return { cik10: padCik10(query), matchedOn: "cik", alternates: [], upstreamCount: 0 };
   }
 
   const map = await ctx.client.fetchHotJson(tickerMapUrl(), {
@@ -129,7 +122,7 @@ async function resolveToCik(query: string, ctx: ToolContext): Promise<Match> {
   const upper = query.toUpperCase();
   const tickerHit = entries.find((e) => e.ticker.toUpperCase() === upper);
   if (tickerHit) {
-    return { cik10: pad10(tickerHit.cik_str), matchedOn: "ticker", alternates: [], upstreamCount: map.upstreamCount };
+    return { cik10: padCik10(tickerHit.cik_str), matchedOn: "ticker", alternates: [], upstreamCount: map.upstreamCount };
   }
 
   const lower = query.toLowerCase();
@@ -141,9 +134,9 @@ async function resolveToCik(query: string, ctx: ToolContext): Promise<Match> {
   const alternates = nameHits
     .filter((e) => e.cik_str !== primary.cik_str)
     .slice(0, 5)
-    .map((e) => ({ cik: pad10(e.cik_str), ticker: e.ticker, name: e.title }));
+    .map((e) => ({ cik: padCik10(e.cik_str), ticker: e.ticker, name: e.title }));
 
-  return { cik10: pad10(primary.cik_str), matchedOn: "name", alternates, upstreamCount: map.upstreamCount };
+  return { cik10: padCik10(primary.cik_str), matchedOn: "name", alternates, upstreamCount: map.upstreamCount };
 }
 
 export async function resolveCompany(

@@ -10,6 +10,10 @@ import {
   auditParamsHash as resolveCompanyParamsHash,
   resolveCompany,
 } from "./resolve_company";
+import {
+  auditParamsHash as listFilingsParamsHash,
+  listFilings,
+} from "./list_filings";
 
 /**
  * Transport-agnostic tool runner. Runs one tool, TIMES it, and writes ONE audit row
@@ -142,6 +146,14 @@ export function runGetFilingSection(rawInput: unknown, ctx: ToolContext) {
 export function runResolveCompany(rawInput: unknown, ctx: ToolContext) {
   return runTool(
     { name: "resolve_company", run: resolveCompany, auditParamsHash: resolveCompanyParamsHash },
+    rawInput,
+    ctx,
+  );
+}
+
+export function runListFilings(rawInput: unknown, ctx: ToolContext) {
+  return runTool(
+    { name: "list_filings", run: listFilings, auditParamsHash: listFilingsParamsHash },
     rawInput,
     ctx,
   );
