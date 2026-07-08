@@ -52,6 +52,7 @@ export async function runGetFilingSection(
         resultBytes: 0,
         latencyMs: Math.max(0, now() - started),
         outcome: "InternalError",
+        clientHash: ctx.clientHash ?? null,
         ts: started,
       });
       throw e;
@@ -66,6 +67,7 @@ export async function runGetFilingSection(
     resultBytes,
     latencyMs: Math.max(0, now() - started),
     outcome,
+    clientHash: ctx.clientHash ?? null,
     ts: started,
   });
 

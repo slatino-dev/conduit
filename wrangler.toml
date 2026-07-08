@@ -37,8 +37,18 @@ migrations_dir = "migrations"
 binding = "CACHE_KV"
 id = "0000000000000000000000000000dead"
 
-# ─── PLACEHOLDER: Durable Object (global upstream budget) — [SECURITY/Opus]-owned ──
+# ─── Durable Object: coordinator — [SECURITY/Opus] v0.5 posture ────────────────────
 # The single DO that serializes the global ≤10 req/s SEC fair-access budget
-# (invariant #1) and hosts per-caller abuse/DoW counters is DEFERRED to the security
-# posture session. No [[durable_objects]] binding and no [[migrations]] DO tag are
-# declared here on purpose. Do NOT add the binding in a scaffold/tokens/slice session.
+# (invariant #1) AND hosts per-caller inbound abuse counters (per-IP /64). Its
+# high-churn counter writes are DO state, deliberately OFF the KV write budget.
+# SQLite-backed class (free-plan requirement — KV-backed DOs are paid).
+# NOTE: adding this binding does NOT create a publish target — workers_dev=false and the
+# absence of [[routes]]/custom-domain above still block `wrangler deploy`. Guards stay up
+# until Sam ratifies the posture (README + docs/security-posture.md).
+[[durable_objects.bindings]]
+name = "COORDINATOR"
+class_name = "ConduitCoordinator"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ConduitCoordinator"]

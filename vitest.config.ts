@@ -29,6 +29,14 @@ export default defineWorkersConfig({
             TEST_MIGRATIONS: migrations,
             WRANGLER_TOML_TEXT: wranglerTomlText,
             AAPL_10K_FIXTURE: aapl10kFixture,
+            // [SECURITY/Opus] test-only tuning: a real HMAC salt so client-id hashing
+            // runs, and a SMALL per-caller window so the abuse-control trip test is
+            // deterministic (each rate-limit test uses a unique CF-Connecting-IP so the
+            // shared coordinator DO instance never cross-contaminates). These are NOT
+            // secrets and are injected here, never in the committed wrangler.toml.
+            HASH_SALT: "test-hmac-salt-not-a-real-secret-0123456789",
+            RL_CALLER_MAX: "5",
+            RL_CALLER_WINDOW_MS: "60000",
           },
         },
         wrangler: { configPath: "./wrangler.toml" },

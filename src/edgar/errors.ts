@@ -15,7 +15,8 @@ export type ConduitErrorCode =
   | "SectionNotFound"
   | "UpstreamUnavailable"
   | "UpstreamRateDeferred"
-  | "PayloadTooLarge";
+  | "PayloadTooLarge"
+  | "ClientBudgetExceeded";
 
 export abstract class ConduitError extends Error {
   abstract readonly code: ConduitErrorCode;
@@ -89,4 +90,26 @@ export class UpstreamRateDeferred extends ConduitError {
 export class PayloadTooLarge extends ConduitError {
   readonly code = "PayloadTooLarge" as const;
   readonly httpStatus = 413;
+}
+
+/**
+ * Inbound abuse control tripped ([SECURITY/Opus]; ARCHITECTURE "Inbound abuse control").
+ * A single caller exceeded its sliding-window budget on the keyless surface. Carries
+ * retry-after AND the IETF RateLimit-* values so the transport emits standards headers.
+ */
+export class ClientBudgetExceeded extends ConduitError {
+  readonly code = "ClientBudgetExceeded" as const;
+  readonly httpStatus = 429;
+  override readonly retryAfterSeconds: number;
+  /** RateLimit-Limit / -Remaining / -Reset for the response headers. */
+  readonly rateLimit: { limit: number; remaining: number; resetSeconds: number };
+  constructor(
+    message: string,
+    retryAfterSeconds: number,
+    rateLimit: { limit: number; remaining: number; resetSeconds: number },
+  ) {
+    super(message);
+    this.retryAfterSeconds = retryAfterSeconds;
+    this.rateLimit = rateLimit;
+  }
 }

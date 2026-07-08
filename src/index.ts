@@ -1,19 +1,43 @@
 import { Hono } from "hono";
-import type { Env } from "./env";
 import { EdgarClient } from "./edgar/client";
-import { noopBudget } from "./edgar/budget";
+import { durableObjectBudget } from "./edgar/budget";
 import { ConduitError } from "./edgar/errors";
 import { runGetFilingSection } from "./tools/runner";
+import {
+  clientIdentify,
+  corsBaseline,
+  devFlagGate,
+  inboundBodyLimit,
+  inboundRateLimit,
+  securityHeaders,
+  type AppEnv,
+} from "./security/middleware";
+import { internalErrorResponse, problemResponse } from "./security/problem";
 
 /**
  * Conduit — remote MCP server over SEC EDGAR (Cloudflare Worker, Hono).
  *
- * Exposed now: `/healthz` and a DEV-ONLY tool route. The `/mcp` streamable-HTTP surface
- * and the playground BFF are NOT mounted — they arrive after the invariant-#6 connector
- * spike and, for anything beyond local `wrangler dev`, only after the [SECURITY/Opus]
- * posture. Deploy is physically blocked (workers_dev=false + no routes + deploy guard).
+ * Exposed now: `/healthz` and a DEV-ONLY, flag-gated tool route. The `/mcp` streamable-HTTP
+ * surface and playground BFF are NOT mounted — they arrive after the invariant-#6 connector
+ * spike. Deploy stays physically blocked (workers_dev=false + no routes + deploy guard);
+ * this session lands the [SECURITY/Opus] v0.5 posture but does NOT lift those guards or
+ * author a deploy job — that awaits Sam's ratification (README + docs/security-posture.md).
+ *
+ * The [SECURITY/Opus] inbound stack (headers · CORS baseline · body cap · per-IP abuse
+ * control · client identification) wraps the /api surface here, so /mcp inherits it when
+ * it mounts. The global ≤10 req/s SEC fair-access budget is enforced by the coordinator
+ * DO via `durableObjectBudget`, replacing the first slice's no-op seam.
  */
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<AppEnv>();
+
+// Site-wide security headers on every response (incl. /healthz and error bodies).
+app.use("*", securityHeaders);
+
+// Central, uniform error mapping (RFC 9457 problem+json). Stack traces never escape.
+app.onError((err, c) => {
+  if (err instanceof ConduitError) return problemResponse(c, err);
+  return internalErrorResponse(c);
+});
 
 app.get("/healthz", (c) =>
   c.json({
@@ -24,43 +48,34 @@ app.get("/healthz", (c) =>
   }),
 );
 
-// ─── DEV-ONLY tool route (get_filing_section) ───────────────────────────────────
-// Enabled ONLY when DEV_TOOL_ROUTES is set, and that flag is read ONLY from .dev.vars
-// (never wrangler.toml [vars]) so it can never be flipped on via committed production
-// config. A committed test asserts this route is DEAD (404) when the flag is unset —
-// that assertion is what stops an unreviewed, unauthenticated endpoint from shipping
-// later. This route carries NO auth/rate-limit ([SECURITY/Opus]-owned) and MUST NOT be
-// exposed beyond local `wrangler dev`.
-app.post("/api/dev/tools/get_filing_section", async (c) => {
-  if (!c.env.DEV_TOOL_ROUTES) return c.notFound(); // flag off → 404, as if unmounted
+// ─── /api surface — [SECURITY/Opus] inbound stack, in order ─────────────────────────
+// devFlagGate is scoped to /dev/* and registered FIRST so a flag-off dev request 404s
+// before it can consume a rate-limit slot. cors → body cap → abuse control → client id
+// then run for every admitted /api request.
+const api = new Hono<AppEnv>();
+api.use("/dev/*", devFlagGate);
+api.use("*", corsBaseline);
+api.use("*", inboundBodyLimit);
+api.use("*", inboundRateLimit);
+api.use("*", clientIdentify);
 
+// DEV-ONLY tool route (get_filing_section). Behind DEV_TOOL_ROUTES (from .dev.vars only);
+// carries the full inbound stack above; the global fair-access budget is the real DO.
+api.post("/dev/tools/get_filing_section", async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const client = EdgarClient.fromEnv(c.env, noopBudget, caches.default);
-
-  // problem+json responder — c.json() would force application/json, so use c.body().
-  const problem = (p: { status: number; retryAfterSeconds?: number }) => {
-    c.header("Content-Type", "application/problem+json");
-    if (p.retryAfterSeconds !== undefined) c.header("Retry-After", String(p.retryAfterSeconds));
-    return c.body(JSON.stringify(p), p.status as ContentfulStatus);
-  };
-
-  try {
-    const result = await runGetFilingSection(body, { client, db: c.env.DB });
-    if (result.ok) return c.json(result.output, 200);
-    return problem(result.error.toProblem());
-  } catch (e) {
-    if (e instanceof ConduitError) return problem(e.toProblem());
-    // Non-Conduit error → 500, no internals (stack traces never leave the Worker).
-    return problem({
-      type: "about:blank",
-      title: "InternalError",
-      status: 500,
-      code: "InternalError",
-      detail: "internal error",
-    } as unknown as { status: number });
-  }
+  const client = EdgarClient.fromEnv(c.env, durableObjectBudget(c.env.COORDINATOR), caches.default);
+  const result = await runGetFilingSection(body, {
+    client,
+    db: c.env.DB,
+    clientHash: c.get("clientHash"),
+  });
+  if (result.ok) return c.json(result.output, 200);
+  return problemResponse(c, result.error);
 });
 
-type ContentfulStatus = 200 | 400 | 404 | 413 | 422 | 429 | 500 | 502;
+app.route("/api", api);
+
+// [SECURITY/Opus] The coordinator DO must be exported from the Worker's main module.
+export { ConduitCoordinator } from "./security/coordinator";
 
 export default app;

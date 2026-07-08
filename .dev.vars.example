@@ -12,6 +12,13 @@
 # Ratify the contact string before any non-local traffic.
 EDGAR_UA_CONTACT="Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com"
 
+# ─── Client-id HMAC salt ([SECURITY/Opus] "Client identification" + "Secrets") ─
+# Keyed salt for the non-reversible caller hash written to audit_log. In PRODUCTION
+# this is a Worker SECRET (`wrangler secret put HASH_SALT`), NEVER wrangler.toml
+# [vars] and NEVER git. Locally, set any >=16-char random value. Missing salt fails
+# closed (the /api surface returns 500 rather than hashing with a weak/empty salt).
+HASH_SALT="local-dev-salt-change-me-0123456789"
+
 # ─── Dev-only tool route flag ([SECURITY/Opus] + first-slice territory) ───────
 # The dev-only tool routes (e.g. POST /api/dev/tools/*) are enabled ONLY when this
 # flag is set, and ONLY from .dev.vars — never from wrangler.toml [vars], so it can

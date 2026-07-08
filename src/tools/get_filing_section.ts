@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ACCESSION_RE,
+  CIK_RE,
   DEFAULT_SECTION,
   DOC_NAME_RE,
   MAX_SECTION,
@@ -75,7 +76,14 @@ function decodeCursor(raw: string): CursorState {
   return r.data;
 }
 
-const CIK_FROM_ACCESSION = (accession: string): number => Number(accession.slice(0, 10));
+const CIK_FROM_ACCESSION = (accession: string): number => {
+  const cik = accession.slice(0, 10);
+  // Defense-in-depth (invariant #2): a path segment must pass the CIK charset gate. The
+  // accession is already ACCESSION_RE-validated, so this is unreachable here — it is the
+  // guard the caller-supplied-CIK tools will rely on.
+  if (!CIK_RE.test(cik)) throw new QueryInvalid("CIK segment failed charset gate");
+  return Number(cik);
+};
 const accNoDash = (accession: string): string => accession.replace(/-/g, "");
 
 function archivesDocUrl(accession: string, document: string): URL {
@@ -117,6 +125,11 @@ export interface ToolContext {
   client: EdgarClient;
   db: D1Database;
   now?: () => number;
+  /**
+   * Non-reversible caller hash for the audit row (invariant #3; [SECURITY/Opus] client
+   * identification). Null when unresolved (e.g. direct unit-test calls). Never a raw id.
+   */
+  clientHash?: string | null;
 }
 
 /**

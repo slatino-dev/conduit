@@ -17,7 +17,10 @@ This repository is at **Phase 0 scaffold**. What exists today:
 - The single EDGAR config module (`src/edgar/config.ts`) holding the declared User-Agent.
 - CI on push/PR: typecheck, lint, migration check, unit tests, gitleaks. **No deploy job.**
 
-**What does NOT exist yet:** the `/mcp` surface, the EDGAR client, any tool, the playground, and the security posture. The charter (`PRD.md`, `ARCHITECTURE.md`, `DESIGN-BRIEF.md`, `BUILD-PLAN.md`, `docs/`) is the contract.
+- The single EDGAR client choke point (`src/edgar/`) + the first tool (`get_filing_section`) behind a dev-only, flag-gated route.
+- **The [SECURITY/Opus] v0.5 security posture** (see `docs/security-posture.md`): global ≤10 req/s SEC fair-access budget (coordinator Durable Object), per-IP inbound abuse control (429 + `Retry-After` + `RateLimit-*`), body-size cap, site-wide security headers, CORS baseline, keyed-HMAC client identification (zero PII), outbound host allow-list + charset gates, and RFC 9457 problem+json errors.
+
+**What does NOT exist yet:** the `/mcp` surface, the playground, and the Phase 2 controls (playground denial-of-wallet, prompt-injection posture, full CORS/hygiene sweep, keyed tiers). The charter (`PRD.md`, `ARCHITECTURE.md`, `DESIGN-BRIEF.md`, `BUILD-PLAN.md`, `docs/`) is the contract.
 
 **Phase 0 is NOT signed off.** The stateless-connector spike (a real claude.ai connector against a public URL) is still unrun because it requires public exposure, which is gated on the security posture below.
 
@@ -28,15 +31,15 @@ This repository is at **Phase 0 scaffold**. What exists today:
    `Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com`
    Ratify the contact string before any non-local traffic.
 
-## 🚫 No deploy yet — security posture gate
+## 🚫 No deploy yet — awaiting posture ratification
 
-Deploy is **physically blocked**, by three independent layers, pending the `[SECURITY/Opus]` v0.5 security posture (global upstream budget, inbound abuse control, outbound containment — see `ARCHITECTURE.md` "Security posture" and `BUILD-PLAN.md`):
+The v0.5 security posture is now **implemented and tested** (`docs/security-posture.md`), but deploy stays **physically blocked** by three independent layers, pending Sam's explicit **ratification** of the posture:
 
 1. **No CI deploy job** exists (`.github/workflows/ci.yml` runs verification only).
 2. **No publish target:** `wrangler.toml` sets `workers_dev = false` and declares no routes / custom domain, so a bare `wrangler deploy` has nowhere to publish.
 3. **Guard script:** `npm run deploy` (and `predeploy`) run `scripts/deploy-guard.mjs`, which exits non-zero with the gate message.
 
-Runtime evidence at this phase is **local `wrangler dev` only** — never `--remote`, never a tunnel, never workers.dev. The guards are lifted only by the security-posture session, in its own commits, so their removal lands in git history *after* the posture, never before.
+Runtime evidence at this phase is **local `wrangler dev` only** — never `--remote`, never a tunnel, never workers.dev. The guards are lifted only after ratification, in a later commit, so their removal lands in git history *after* the posture, never before. A full `security-review` pass over `/mcp` + the EDGAR client + the playground remains a pre-launch gate.
 
 ## Develop
 

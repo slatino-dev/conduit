@@ -72,6 +72,15 @@ export function isAllowedEdgarHost(host: string): host is AllowedEdgarHost {
 export const ACCESSION_RE = /^\d{10}-\d{2}-\d{6}$/;
 
 /**
+ * CIK charset gate (1–10 digits; SEC CIKs are numeric, zero-padded to 10 in paths). No
+ * client string reaches an `/Archives/edgar/data/<CIK>/…` path segment without matching
+ * this. In this slice the CIK is DERIVED from the already-regex-validated accession, so a
+ * violation is unreachable — the assertion is defense-in-depth for the tools (list_filings,
+ * resolve_company) that will accept a caller-supplied CIK directly. (BUILD-PLAN item 16.)
+ */
+export const CIK_RE = /^\d{1,10}$/;
+
+/**
  * Strict filing-document filename charset. Rejects `/`, `..`, `%`, whitespace, and
  * any encoded traversal — a `document` argument is only ever a bare filename inside
  * one accession folder.
