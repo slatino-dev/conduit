@@ -7,10 +7,11 @@ import {
   MAX_SECTION,
   WINDOW_BYTES,
 } from "../edgar/config";
-import { EdgarClient } from "../edgar/client";
 import { FilingNotFound, PayloadTooLarge, QueryInvalid, SectionNotFound } from "../edgar/errors";
 import { extractSection } from "../extraction/section";
-import { hmacHex, paramsHash, timingSafeEqualHex } from "../util/ids";
+import { paramsHash } from "../util/ids";
+import { decodeSignedCursor, encodeSignedCursor } from "../util/cursor";
+import type { ToolContext } from "./context";
 
 /**
  * Tool: get_filing_section — fetch one bounded section of a filing as markdown with a
@@ -63,38 +64,20 @@ const cursorShape = z.object({
 });
 
 /**
- * Cursors are HMAC-SIGNED with the per-deployment secret (the client-id HASH_SALT) and
- * carry the format `base64(payload).hexSig`. This is an INTEGRITY boundary, not just an
- * opaque encoding: a caller cannot forge or tamper a cursor, so `byte_offset` is only
- * ever a value the server itself minted (offset + windowBytes, emitted only while the
- * real document has more bytes). Without this, a crafted cursor carrying a huge
- * `byte_offset` would make the client stream-and-discard the entire document (one
- * full-doc SEC download per request) — a per-request amplification that drains the
- * shared 10 req/s EDGAR budget the posture protects. The signature closes that: a forged
- * or mutated cursor fails verification and is rejected as QueryInvalid BEFORE any fetch.
+ * Continuation cursors are HMAC-signed (shared {@link encodeSignedCursor}). This is an
+ * INTEGRITY boundary: `byte_offset` is only ever a value the server itself minted (offset
+ * + windowBytes, emitted only while the real document has more bytes). Without the
+ * signature a crafted cursor carrying a huge `byte_offset` would make the client
+ * stream-and-discard the whole document (one full-doc SEC download per request) — a
+ * per-request amplification against the shared 10 req/s budget. A forged/mutated cursor
+ * fails verification and is rejected as QueryInvalid BEFORE any fetch. `encodeCursor` is
+ * kept as this tool's named wrapper (its signature is part of the test surface).
  */
-export async function encodeCursor(secret: string, s: CursorState): Promise<string> {
-  const payload = btoa(JSON.stringify(s));
-  const sig = await hmacHex(secret, payload);
-  return `${payload}.${sig}`;
+export function encodeCursor(secret: string, s: CursorState): Promise<string> {
+  return encodeSignedCursor(secret, s);
 }
-async function decodeCursor(secret: string, raw: string): Promise<CursorState> {
-  const dot = raw.lastIndexOf(".");
-  if (dot <= 0 || dot === raw.length - 1) throw new QueryInvalid("cursor is malformed");
-  const payload = raw.slice(0, dot);
-  const sig = raw.slice(dot + 1);
-  const expected = await hmacHex(secret, payload);
-  // Reject forged/tampered cursors before any work — verify signature first.
-  if (!timingSafeEqualHex(sig, expected)) throw new QueryInvalid("cursor signature invalid");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(atob(payload));
-  } catch {
-    throw new QueryInvalid("cursor is not decodable");
-  }
-  const r = cursorShape.safeParse(parsed);
-  if (!r.success) throw new QueryInvalid("cursor payload is invalid");
-  return r.data;
+function decodeCursor(secret: string, raw: string): Promise<CursorState> {
+  return decodeSignedCursor(secret, raw, cursorShape);
 }
 
 const CIK_FROM_ACCESSION = (accession: string): number => {
@@ -142,23 +125,7 @@ export function pickPrimaryDocument(indexJson: unknown): string {
   return items[0]!.name;
 }
 
-export interface ToolContext {
-  client: EdgarClient;
-  db: D1Database;
-  now?: () => number;
-  /**
-   * Non-reversible caller hash for the audit row (invariant #3; [SECURITY/Opus] client
-   * identification). Null when unresolved (e.g. direct unit-test calls). Never a raw id.
-   */
-  clientHash?: string | null;
-  /**
-   * Secret used to HMAC-sign continuation cursors (the deployment HASH_SALT). Required:
-   * the tool can always emit a continuation cursor, so it always needs signing capability.
-   * The dev route / /mcp pass the resolved salt; the same secret verifies cursors on the
-   * next page. See {@link encodeCursor}.
-   */
-  cursorSecret: string;
-}
+export type { ToolContext };
 
 /**
  * Run the tool. Throws typed {@link import("../edgar/errors").ConduitError}s; the caller

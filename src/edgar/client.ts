@@ -5,7 +5,7 @@ import {
   resolveUaContact,
   UPSTREAM_TIMEOUT_MS,
 } from "./config";
-import { FilingNotFound, UpstreamUnavailable } from "./errors";
+import { ConduitError, FilingNotFound, UpstreamUnavailable } from "./errors";
 import type { UpstreamBudget } from "./budget";
 
 /**
@@ -16,16 +16,30 @@ import type { UpstreamBudget } from "./budget";
  * and the Cache API read-through all live in exactly one place. No other module builds
  * a sec.gov URL or calls `fetch()` against SEC.
  *
- * KV is deliberately ABSENT here: this slice caches only immutable filing bytes, which
- * belong in the free/unmetered Cache API, never the 1,000-writes/day KV budget
- * (ARCHITECTURE data-model split). KV enters with the hot-JSON tools.
+ * Caching is split by mutability (ARCHITECTURE data-model): immutable filing bytes go
+ * through the free/unmetered Cache API (see fetchWindow/fetchIndexJson); SMALL hot JSON
+ * (ticker map, submissions, FTS pages) goes through KV under the 1,000-writes/day budget
+ * (see fetchHotJson). KV is optional so unit tests that only drive documents need not
+ * bind it; when absent, hot JSON simply serves through without caching.
  */
 export interface EdgarClientDeps {
   ua: string;
   budget: UpstreamBudget;
   cache: Cache;
+  /** Small hot-JSON cache (ARCHITECTURE data model). Absent → serve through, no caching. */
+  kv?: KVNamespace;
   /** Injectable for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
+}
+
+/** Options for a hot-JSON read-through (see {@link EdgarClient.fetchHotJson}). */
+export interface HotJsonOptions {
+  /** KV key (namespaced by family, e.g. `sub:CIK…`, `tickers:all`, `fts:<hash>`). */
+  kvKey: string;
+  /** Per-family TTL in seconds (see config KV_TTL_SECONDS). */
+  ttlSeconds: number;
+  /** Maps a 404 to a tool-specific typed error (e.g. EntityNotFound). */
+  notFound?: () => ConduitError;
 }
 
 export interface WindowResult {
@@ -43,24 +57,26 @@ export class EdgarClient {
   private readonly ua: string;
   private readonly budget: UpstreamBudget;
   private readonly cache: Cache;
+  private readonly kv?: KVNamespace;
   private readonly fetchImpl: typeof fetch;
 
   constructor(deps: EdgarClientDeps) {
     this.ua = deps.ua;
     this.budget = deps.budget;
     this.cache = deps.cache;
+    this.kv = deps.kv;
     // Bind to globalThis: workerd's global fetch throws "Illegal invocation" if called
     // as a method (this !== globalThis), which storing it on the instance would cause.
     this.fetchImpl = deps.fetchImpl ?? fetch.bind(globalThis);
   }
 
   static fromEnv(
-    env: { EDGAR_UA_CONTACT?: string },
+    env: { EDGAR_UA_CONTACT?: string; CACHE_KV?: KVNamespace },
     budget: UpstreamBudget,
     cache: Cache,
     fetchImpl?: typeof fetch,
   ): EdgarClient {
-    return new EdgarClient({ ua: resolveUaContact(env), budget, cache, fetchImpl });
+    return new EdgarClient({ ua: resolveUaContact(env), budget, cache, kv: env.CACHE_KV, fetchImpl });
   }
 
   private assertAllowed(url: URL): void {
@@ -134,6 +150,52 @@ export class EdgarClient {
         },
       }),
     );
+    return { json: JSON.parse(text), cacheHit: false, upstreamCount: 1 };
+  }
+
+  /**
+   * Read-through fetch of SMALL, mutable hot JSON (ticker map, submissions, FTS pages)
+   * via KV, NOT the Cache API — these change (unlike filing documents), so they carry a
+   * per-family TTL (ARCHITECTURE data model). Returns UNTRUSTED `unknown`; the caller
+   * Zod-parses it (parse-don't-validate at the third-party boundary), exactly like
+   * fetchIndexJson.
+   *
+   * KV write discipline (ARCHITECTURE "KV write-budget math"): we write ONLY on a miss
+   * (never on a hit), and the write is NON-FATAL — if KV rejects it (daily 1,000-write
+   * budget spent, or the 1-write/s/key limit under concurrent misses) we structured-log
+   * and serve the freshly-fetched JSON through WITHOUT caching, rather than fail the call
+   * over a cache-write limit. When no KV is bound, every call serves through.
+   */
+  async fetchHotJson(
+    url: URL,
+    opts: HotJsonOptions,
+  ): Promise<{ json: unknown; cacheHit: boolean; upstreamCount: number }> {
+    this.assertAllowed(url);
+    if (this.kv) {
+      const cached = await this.kv.get(opts.kvKey);
+      if (cached !== null) return { json: JSON.parse(cached), cacheHit: true, upstreamCount: 0 };
+    }
+    const res = await this.rawGet(url);
+    if (res.status === 404) {
+      throw opts.notFound ? opts.notFound() : new UpstreamUnavailable(`upstream 404: ${url.pathname}`);
+    }
+    if (!res.ok) throw new UpstreamUnavailable(`hot-json upstream ${res.status}`);
+    const text = await res.text();
+    if (this.kv) {
+      try {
+        await this.kv.put(opts.kvKey, text, { expirationTtl: opts.ttlSeconds });
+      } catch (e) {
+        // Serve through on a spent KV write budget — never fail a call over a cache write.
+        console.error(
+          JSON.stringify({
+            level: "warn",
+            event: "kv_write_failed",
+            key: opts.kvKey,
+            error: e instanceof Error ? e.message : "unknown",
+          }),
+        );
+      }
+    }
     return { json: JSON.parse(text), cacheHit: false, upstreamCount: 1 };
   }
 

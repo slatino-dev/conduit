@@ -1,8 +1,9 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { EdgarClient } from "./edgar/client";
 import { durableObjectBudget } from "./edgar/budget";
 import { ConduitError } from "./edgar/errors";
-import { runGetFilingSection } from "./tools/runner";
+import { runGetFilingSection, runResolveCompany } from "./tools/runner";
 import {
   clientIdentify,
   corsBaseline,
@@ -60,19 +61,34 @@ api.use("*", inboundBodyLimit);
 api.use("*", inboundRateLimit);
 api.use("*", clientIdentify);
 
-// DEV-ONLY tool route (get_filing_section). Behind DEV_TOOL_ROUTES (from .dev.vars only);
-// carries the full inbound stack above; the global fair-access budget is the real DO.
-api.post("/dev/tools/get_filing_section", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
+/**
+ * Build the transport-agnostic tool context for a dev request. The EDGAR client is wired
+ * with the REAL global fair-access budget DO and the Cache API (+ KV via fromEnv). The
+ * cursorSecret reuses the same HASH_SALT the clientIdentify middleware already validated
+ * (fail-closed) so a caller cannot forge a continuation cursor.
+ */
+function toolContext(c: Context<AppEnv>) {
   const client = EdgarClient.fromEnv(c.env, durableObjectBudget(c.env.COORDINATOR), caches.default);
-  const result = await runGetFilingSection(body, {
+  return {
     client,
     db: c.env.DB,
     clientHash: c.get("clientHash"),
-    // Same secret the clientIdentify middleware already validated (fail-closed) — reused
-    // to HMAC-sign continuation cursors so a caller cannot forge a byte_offset.
     cursorSecret: resolveHashSalt(c.env),
-  });
+  };
+}
+
+// DEV-ONLY tool routes. Behind DEV_TOOL_ROUTES (from .dev.vars only); each carries the full
+// inbound stack above; the global fair-access budget is the real coordinator DO.
+api.post("/dev/tools/get_filing_section", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const result = await runGetFilingSection(body, toolContext(c));
+  if (result.ok) return c.json(result.output, 200);
+  return problemResponse(c, result.error);
+});
+
+api.post("/dev/tools/resolve_company", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const result = await runResolveCompany(body, toolContext(c));
   if (result.ok) return c.json(result.output, 200);
   return problemResponse(c, result.error);
 });

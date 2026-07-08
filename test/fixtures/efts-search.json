@@ -1,0 +1,219 @@
+{
+  "took": 1334,
+  "timed_out": false,
+  "hits": {
+    "total": {
+      "value": 10000,
+      "relation": "gte"
+    },
+    "max_score": 10.766064,
+    "hits": [
+      {
+        "_index": "edgar_file",
+        "_id": "0001144519-18-000008:listofbungesubsidiaries-ex.htm",
+        "_score": 10.766064,
+        "_source": {
+          "ciks": [
+            "0001144519"
+          ],
+          "period_ending": "2017-12-31",
+          "file_num": [
+            "001-16625"
+          ],
+          "display_names": [
+            "Bunge LTD  (CIK 0001144519)"
+          ],
+          "xsl": null,
+          "sequence": 6,
+          "root_forms": [
+            "10-K"
+          ],
+          "file_date": "2018-02-23",
+          "biz_states": [
+            "NY"
+          ],
+          "sics": [
+            "2070"
+          ],
+          "form": "10-K",
+          "adsh": "0001144519-18-000008",
+          "film_num": [
+            "18637027"
+          ],
+          "biz_locations": [
+            "White Plains, NY"
+          ],
+          "file_type": "EX-21.1",
+          "file_description": "EXHIBIT 21.1",
+          "inc_states": [],
+          "items": []
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001144519-19-000006:listofbungesubsidiaries-ex.htm",
+        "_score": 10.48462,
+        "_source": {
+          "ciks": [
+            "0001144519"
+          ],
+          "period_ending": "2018-12-31",
+          "file_num": [
+            "001-16625"
+          ],
+          "display_names": [
+            "Bunge LTD  (CIK 0001144519)"
+          ],
+          "xsl": null,
+          "sequence": 5,
+          "root_forms": [
+            "10-K"
+          ],
+          "file_date": "2019-02-22",
+          "biz_states": [
+            "NY"
+          ],
+          "sics": [
+            "2070"
+          ],
+          "form": "10-K",
+          "adsh": "0001144519-19-000006",
+          "film_num": [
+            "19625394"
+          ],
+          "biz_locations": [
+            "White Plains, NY"
+          ],
+          "file_type": "EX-21.1",
+          "file_description": "EXHIBIT 21.1",
+          "inc_states": [],
+          "items": []
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001144519-20-000004:subsidiarieslistexhibi.htm",
+        "_score": 10.400914,
+        "_source": {
+          "ciks": [
+            "0001144519"
+          ],
+          "period_ending": "2019-12-31",
+          "file_num": [
+            "001-16625"
+          ],
+          "display_names": [
+            "Bunge LTD  (CIK 0001144519)"
+          ],
+          "xsl": null,
+          "sequence": 3,
+          "root_forms": [
+            "10-K"
+          ],
+          "file_date": "2020-02-21",
+          "biz_states": [
+            "NY"
+          ],
+          "sics": [
+            "2070"
+          ],
+          "form": "10-K",
+          "adsh": "0001144519-20-000004",
+          "film_num": [
+            "20639299"
+          ],
+          "biz_locations": [
+            "White Plains, NY"
+          ],
+          "file_type": "EX-21.1",
+          "file_description": "EXHIBIT 21.1",
+          "inc_states": [],
+          "items": []
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001047469-16-010442:a2227431zex-21_1.htm",
+        "_score": 10.356775,
+        "_source": {
+          "ciks": [
+            "0001144519"
+          ],
+          "period_ending": "2015-12-31",
+          "file_num": [
+            "001-16625"
+          ],
+          "display_names": [
+            "Bunge LTD  (CIK 0001144519)"
+          ],
+          "xsl": null,
+          "sequence": 4,
+          "root_forms": [
+            "10-K"
+          ],
+          "file_date": "2016-02-25",
+          "biz_states": [
+            "NY"
+          ],
+          "sics": [
+            "2070"
+          ],
+          "form": "10-K",
+          "adsh": "0001047469-16-010442",
+          "film_num": [
+            "161456776"
+          ],
+          "biz_locations": [
+            "White Plains, NY"
+          ],
+          "file_type": "EX-21.1",
+          "file_description": "EX-21.1",
+          "inc_states": [],
+          "items": []
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001047469-17-001059:a2230755zex-21_1.htm",
+        "_score": 10.341976,
+        "_source": {
+          "ciks": [
+            "0001144519"
+          ],
+          "period_ending": "2016-12-31",
+          "file_num": [
+            "001-16625"
+          ],
+          "display_names": [
+            "Bunge LTD  (CIK 0001144519)"
+          ],
+          "xsl": null,
+          "sequence": 13,
+          "root_forms": [
+            "10-K"
+          ],
+          "file_date": "2017-02-28",
+          "biz_states": [
+            "NY"
+          ],
+          "sics": [
+            "2070"
+          ],
+          "form": "10-K",
+          "adsh": "0001047469-17-001059",
+          "film_num": [
+            "17647920"
+          ],
+          "biz_locations": [
+            "White Plains, NY"
+          ],
+          "file_type": "EX-21.1",
+          "file_description": "EX-21.1",
+          "inc_states": [],
+          "items": []
+        }
+      }
+    ]
+  },
+  "_fixture": "Trimmed from https://efts.sec.gov/LATEST/search-index?q=%22climate+change%22&forms=10-K (fetched 2026-07-08). Real API returns 100 hits/page + `from` offset paging; total.value caps at 10000 (relation 'gte'). Reduced to 5 hits."
+}
