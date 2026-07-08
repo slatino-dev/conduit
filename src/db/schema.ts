@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
 
 /**
  * D1 schema (drizzle-orm). Versioned migrations only — NEVER `db push` (ARCHITECTURE
@@ -22,3 +22,40 @@ export const schemaMeta = sqliteTable("schema_meta", {
 });
 
 export type SchemaMetaRow = typeof schemaMeta.$inferSelect;
+
+/**
+ * `audit_log` — invariant #3: EVERY tools/call writes exactly one row. NO params
+ * bodies, NO query text, NO PII. `client_hash` is left NULL in this slice: the hashing
+ * scheme is [SECURITY/Opus]-owned and nothing is invented here. `ts` is indexed for the
+ * retention-window prune (a later cron); the table is the telemetry + integrity ledger
+ * the /evals + telemetry panel read from.
+ */
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    /** ULID (invariant #8), assigned app-side. */
+    id: text("id").primaryKey(),
+    /** Unix epoch millis, UTC by construction (invariant #8). */
+    ts: integer("ts").notNull(),
+    /** Tool name (enum-bounded in app code), e.g. "get_filing_section". */
+    tool: text("tool").notNull(),
+    /** SHA-256 hex of the canonical params — never the params themselves (invariant #3). */
+    paramsHash: text("params_hash").notNull(),
+    /** 1 if served from cache, else 0. */
+    cacheHit: integer("cache_hit").notNull(),
+    /** Uncached upstream fetches this call issued (fan-out audit, invariant #10). */
+    upstreamCount: integer("upstream_count").notNull(),
+    /** Bytes of the serialized result (result-cap audit, invariant #5). */
+    resultBytes: integer("result_bytes").notNull(),
+    /** End-to-end handler latency in ms. */
+    latencyMs: integer("latency_ms").notNull(),
+    /** "ok" | error code (ConduitErrorCode). */
+    outcome: text("outcome").notNull(),
+    /** Opaque non-reversible caller hash — NULL until [SECURITY/Opus] owns the scheme. */
+    clientHash: text("client_hash"),
+  },
+  (t) => [index("audit_log_ts_idx").on(t.ts)],
+);
+
+export type AuditLogRow = typeof auditLog.$inferSelect;
+export type AuditLogInsert = typeof auditLog.$inferInsert;

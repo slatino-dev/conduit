@@ -18,6 +18,7 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src", "test", "analytics", "drizzle.config.ts", "vitest.config.ts"],
+  "// note": "vitest.config.ts + scripts/ are Node tooling (node:fs etc.) and are validated by their own runtimes, not this Workers-typed program; @types/node is deliberately absent so Node globals never leak into the Worker source.",
+  "include": ["src", "test", "analytics", "drizzle.config.ts"],
   "exclude": ["node_modules", ".wrangler"]
 }

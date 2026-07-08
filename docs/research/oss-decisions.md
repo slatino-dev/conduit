@@ -15,6 +15,14 @@
 ## Decide at build (record outcome here)
 - **Raw @modelcontextprotocol/sdk vs Cloudflare agents-sdk McpAgent** for the /mcp Worker: study Cloudflare's remote-MCP reference workers plus Context7 on modelcontextprotocol/typescript-sdk stateless streamable-HTTP mode; the stateless-core invariant (#6) is the deciding constraint. Outcome + rationale recorded here at Phase 1.
 - **HTML→markdown converter for filing sections**: run `oss-scout` for a Workers-compatible converter (turndown-class, must run without a DOM/Node globals on Workers) before hand-building; if none fits the runtime, the section-boundary heuristics are built (they are differentiator craft anyway). Outcome recorded here.
+  - **OUTCOME (2026-07-08, first slice) — BUILD (differentiator).** oss-scout run for the category. Candidates and why each fails THIS use:
+    - **turndown** (MIT) — needs a DOM (`jsdom`/`DOMParser`); not available and not portable on workerd. ✗
+    - **node-html-markdown** (MIT) — faster, but parses via a DOM-ish tree and is Node-oriented; not a portable single-window streaming path. ✗
+    - **html-to-text** (MIT) — pure-JS via `htmlparser2` (no DOM), but buffers the whole document and emits text, not section-bounded markdown over a byte window. ✗
+    - **htmlparser2** (MIT) — pure-JS streaming tokenizer, closest embeddable runner-up; but adds a dependency and still does neither markdown nor section bounding. Kept as the fallback tokenizer if the hand-built stripper ever needs robust malformed-HTML handling.
+    - **HTMLRewriter** (workerd-native) — fastest in the Worker, but **cannot run in the Node bench**, so it can't be the code path we measure for the 10ms-cap de-risk. Recorded as the **Phase-1 swap option** if deployed Workers-Logs CPU ever demands it.
+  - **Decision**: build `src/extraction/section.ts` — a dependency-free, O(n)-over-one-window pure-TS HTML→markdown + item-heading extractor. The section-boundary heuristics are differentiator craft (the charter's "Build" list), and portability is a hard requirement: the IDENTICAL code runs in the Node bench (`scripts/bench-extract.ts`) and in workerd. Measured worst-case p95 = **2.20ms** at a 512 KiB window over the real Apple 10-K (pass bar ≤5ms) — see the first-slice CPU bench.
+  - **Known refinement (logged, not a blocker)**: heading detection currently matches the earliest `Item NX` occurrence, which in a 10-K is often the **Table-of-Contents entry** rather than the substantive section body. Real-section disambiguation (skip the TOC, resolve the body heading) is a section-quality follow-up; the CPU/window/cursor/cache/audit mechanics the slice de-risked are unaffected.
 
 ## Study only (NEVER copy code)
 - **stefanoamorelli/sec-edgar-mcp** — **AGPL-3.0** (seen this session). Study its tool surface via README/docs only; AGPL code never enters this Apache-licensed repo. This is the license firewall for the whole project.

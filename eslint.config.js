@@ -18,10 +18,21 @@ export default tseslint.config(
     },
   },
   {
-    // Node scripts (not Worker code).
-    files: ["scripts/**/*.mjs"],
+    // Node scripts + benches (NOT Worker code) — run under Node, not workerd.
+    files: ["scripts/**/*.{mjs,ts}"],
     languageOptions: {
-      globals: { process: "readonly", console: "readonly" },
+      globals: {
+        process: "readonly",
+        console: "readonly",
+        fetch: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
+        Buffer: "readonly",
+        URL: "readonly",
+        TextDecoder: "readonly",
+        TextEncoder: "readonly",
+        performance: "readonly",
+      },
     },
   },
 );

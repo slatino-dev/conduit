@@ -18,6 +18,8 @@
     "migrate": "wrangler d1 migrations apply conduit --local",
     "build:css": "tailwindcss -i src/styles/theme.css -o public/tokens.css",
     "check:contrast": "node scripts/check-contrast.mjs",
+    "bench:extract": "tsx scripts/bench-extract.ts",
+    "fixtures:refresh": "node scripts/fetch-fixtures.mjs",
     "cf-typegen": "wrangler types",
     "deploy": "node scripts/deploy-guard.mjs",
     "predeploy": "node scripts/deploy-guard.mjs"
@@ -29,6 +31,7 @@
     "@tailwindcss/cli": "^4.3.2",
     "drizzle-kit": "^0.31.5",
     "eslint": "^9.36.0",
+    "tsx": "^4.23.0",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.44.0",
     "vitest": "~3.2.4",

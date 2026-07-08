@@ -61,3 +61,46 @@ export function resolveUaContact(env: { EDGAR_UA_CONTACT?: string }): string {
 export function isAllowedEdgarHost(host: string): host is AllowedEdgarHost {
   return (ALLOWED_EDGAR_HOSTS as readonly string[]).includes(host);
 }
+
+// ─── Boundary charset gates (invariant #2, transcribed from tool-manifest.md) ────
+// These are the [SECURITY/Opus]-specified allow-charset gates, transcribed at this
+// tool's SPEC step — NOT new security design. No client-supplied string reaches a
+// sec.gov path without passing one of these. Host allow-list + charset gates together
+// mean a crafted segment can only ever reach public SEC paths (no internal SSRF).
+
+/** SEC accession format `\d{10}-\d{2}-\d{6}`, e.g. 0000320193-25-000079. */
+export const ACCESSION_RE = /^\d{10}-\d{2}-\d{6}$/;
+
+/**
+ * Strict filing-document filename charset. Rejects `/`, `..`, `%`, whitespace, and
+ * any encoded traversal — a `document` argument is only ever a bare filename inside
+ * one accession folder.
+ */
+export const DOC_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+// ─── Result-size caps (invariant #5 — "default in the 32KB range, per-tool override") ─
+// [FLAGGED DEFAULT] Pinned here at SPEC. A raw 10-K never enters a context window:
+// content is section-bounded markdown capped at max_chars before leaving the Worker.
+/** Default per-response markdown character cap (~32KB). */
+export const DEFAULT_SECTION = 32 * 1024;
+/** Hard ceiling a caller may request via `max_chars`. */
+export const MAX_SECTION = 64 * 1024;
+
+// ─── Byte-window scan cap (invariant #11 — bounds per-request CPU + bytes buffered) ──
+// [FLAGGED DEFAULT] The document is read in windows of this many bytes; extraction only
+// ever decodes + scans one window, regardless of filer/document size. The bench pass
+// bar is p95 ≤5ms extraction at 512 KiB (50% headroom under the 10ms cap); if the bench
+// busts it, this shrinks to 256 KiB (see scripts/bench-extract.ts + ARCHITECTURE #11).
+//
+// LIVE FINDING 2026-07-08: www.sec.gov/Archives does NOT honor HTTP Range (returns 200 +
+// Transfer-Encoding: chunked, no Accept-Ranges — S3-fronted). So this window is enforced
+// CLIENT-SIDE by stream-reading at most WINDOW_BYTES then cancelling the body — never
+// buffering a full document. That preserves invariant #11's CPU/memory bound (the actual
+// 10ms-cap killer) even though the Range byte-reduction premise did not hold upstream.
+export const WINDOW_BYTES = 512 * 1024;
+
+/** [FLAGGED DEFAULT] Per outbound fetch timeout (invariant #7). */
+export const UPSTREAM_TIMEOUT_MS = 8_000;
+
+/** Bounded backoff on retryable upstream status (429/503). attempt caps + jitter. */
+export const BACKOFF = Object.freeze({ maxAttempts: 3, baseMs: 200, maxMs: 1_500 } as const);
