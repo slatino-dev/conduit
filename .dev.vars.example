@@ -1,0 +1,20 @@
+# Copy to `.dev.vars` for local `wrangler dev`. NEVER commit `.dev.vars`.
+# These are LOCAL-ONLY dev vars. Production secrets live in Worker secrets
+# (`wrangler secret put`), never in wrangler.toml [vars] and never in git.
+
+# ─── EDGAR fair-access identity (invariant #1) ───────────────────────────────
+# SEC requires a declared User-Agent with contact info on every request or it
+# returns 403 "Undeclared Automated Tool". This value is env-configurable and its
+# default lives in exactly one module (src/edgar/config.ts).
+#
+# [FLAGGED FOR SAM] The default contact identity below is PROPOSED, not ratified:
+#   "Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com"
+# Ratify the contact string before any non-local traffic.
+EDGAR_UA_CONTACT="Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com"
+
+# ─── Dev-only tool route flag ([SECURITY/Opus] + first-slice territory) ───────
+# The dev-only tool routes (e.g. POST /api/dev/tools/*) are enabled ONLY when this
+# flag is set, and ONLY from .dev.vars — never from wrangler.toml [vars], so it can
+# never be flipped on via committed production config. Unset here by default; the
+# first slice adds a committed test asserting the route is DEAD (404) when unset.
+# DEV_TOOL_ROUTES=""

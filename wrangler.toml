@@ -1,0 +1,36 @@
+name = "conduit"
+main = "src/index.ts"
+compatibility_date = "2024-11-06"
+compatibility_flags = ["nodejs_compat"]
+
+# ─── DEPLOY GUARD (scaffold item 1) ────────────────────────────────────────────
+# workers_dev = false AND no [[routes]] / no custom domain: a bare `wrangler deploy`
+# has NO publish target and therefore cannot publish /healthz (or any future tool
+# route) to a workers.dev URL with zero security posture. Deploy stays physically
+# blocked until the [SECURITY/Opus] v0.5 security posture lands. See README + the
+# ARCHITECTURE.md runbook ("npm run deploy — CI-only on main; local deploy blocked").
+workers_dev = false
+# (No [[routes]] block and no route/custom-domain keys by design — do not add one
+#  until the security posture session removes these guards in its own commits.)
+
+[observability]
+enabled = true
+
+# ─── Bindings ──────────────────────────────────────────────────────────────────
+[[d1_databases]]
+binding = "DB"
+database_name = "conduit"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Small hot JSON cache (submissions, ticker map, FTS pages) — under the 1,000-writes/day
+# KV cap per ARCHITECTURE. Immutable filing documents use the free Cache API, not KV.
+[[kv_namespaces]]
+binding = "CACHE_KV"
+id = "0000000000000000000000000000dead"
+
+# ─── PLACEHOLDER: Durable Object (global upstream budget) — [SECURITY/Opus]-owned ──
+# The single DO that serializes the global ≤10 req/s SEC fair-access budget
+# (invariant #1) and hosts per-caller abuse/DoW counters is DEFERRED to the security
+# posture session. No [[durable_objects]] binding and no [[migrations]] DO tag are
+# declared here on purpose. Do NOT add the binding in a scaffold/tokens/slice session.

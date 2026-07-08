@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Cloudflare / Wrangler local state
+.wrangler/
+.dev.vars
+dist/
+
+# Local secrets (only the .example is committed)
+*.local
+
+# Test / build artifacts
+coverage/
+*.tsbuildinfo
+
+# EDGAR fixture cache — full-size real filing documents fetched with the declared UA
+# for local benchmarking are NOT committed (only the bounded ~1MiB CI fixture is,
+# and that lands with the first slice). See ARCHITECTURE / first-slice notes.
+test/fixtures/cache/
+.edgar-cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

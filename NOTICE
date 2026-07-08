@@ -1,0 +1,17 @@
+Conduit
+Copyright 2026 Sam Latino
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this project except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+[FLAGGED FOR SAM] The Apache-2.0 license is PROPOSED in the charter (PRD.md),
+pending ratification. It is applied now so the public repo is licensed from day
+one; change it before any external contribution is accepted if Sam decides
+otherwise.
+
+This project is not affiliated with, endorsed by, or sponsored by the U.S.
+Securities and Exchange Commission (SEC). It provides access to public EDGAR
+data and does not provide investment advice.

@@ -1,0 +1,61 @@
+name: CI
+
+# Types / lint / unit + migration check on every push and PR.
+# There is intentionally NO deploy job (see README + ARCHITECTURE item 8):
+# deploy is blocked pending the [SECURITY/Opus] v0.5 security posture. The absence
+# of this job is one layer; wrangler.toml (workers_dev=false, no routes) and the
+# scripts/deploy-guard.mjs non-zero exit are the other two.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Migration check (apply all migrations to a fresh local D1)
+        run: npx wrangler d1 migrations apply conduit --local
+
+      - name: Unit tests (vitest-pool-workers / workerd)
+        run: npm test
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
