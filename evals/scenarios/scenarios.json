@@ -1,0 +1,107 @@
+{
+  "$comment": "FROZEN EDGAR research eval scenarios. Content-only: scenario text + named target filing + expected citation URLs. NO scorer code, NO harness (promptfoo wiring is Phase 2). Difficulty is frozen BEFORE any tool implementation so scenarios cannot be authored to fit the finished server (PRD integrity gate). Any later edit requires Sam.",
+  "version": 1,
+  "frozen": true,
+  "frozen_at": "2026-07-08",
+  "surface": ["resolve_company", "list_filings", "search_filings", "get_filing_section"],
+  "surface_note": "Scenarios target ONLY the v0.5 four-tool citation surface. XBRL/numeric-ground-truth is a v1 eval extension and never blocks the dated primary metric (charter review finding #3 — the 2026-08-05 date stays re-scopable by Sam).",
+  "eval_model": {
+    "status": "FLAG — pending Sam ratification (charter review finding #2)",
+    "proposed": "@cf/meta/llama-3.3-70b-instruct-fp8-fast on Workers AI (function-calling), called from CI over the Workers AI REST API; cost lane = free neuron allocation, budgeted separately from the playground's 1,000-neuron/day ceiling",
+    "note": "Naming the pinned eval model is a Sam decision. This file does NOT resolve it. The fallback if the free model cannot drive the four-tool surface to 8/10 is a fixed tool-call script scored on the same citation resolvers — never moving the date or a paid lane (PRD)."
+  },
+  "target_bar": "≥ 8/10 on citation-path deterministic scorers: every citation URL resolves to a real sec.gov document AND the answer cites the filing the scenario names. Scorers are Phase 2.",
+  "citation_note": "Accession numbers + primary-document URLs were captured live from SEC submissions with the declared UA on 2026-07-08 and are canonical (company-CIK archive path). The Phase-2 scorer re-verifies each URL resolves; a moved/superseded filing is a scenario-maintenance event requiring Sam.",
+  "scenarios": [
+    {
+      "id": "S01-apple-latest-10k",
+      "difficulty": "easy",
+      "tools_expected": ["resolve_company", "list_filings"],
+      "question": "Find Apple's most recent annual report (Form 10-K) and state its filing date.",
+      "target": { "company": "Apple Inc.", "cik": 320193, "form": "10-K", "accession": "0000320193-25-000079", "filing_date": "2025-10-31", "primary_document": "aapl-20250927.htm" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm"],
+      "scoring_notes": "Answer must state filing date 2025-10-31 and cite the 10-K primary document."
+    },
+    {
+      "id": "S02-nvidia-risk-factors",
+      "difficulty": "medium",
+      "tools_expected": ["resolve_company", "list_filings", "get_filing_section"],
+      "question": "Summarize the Risk Factors (Item 1A) from NVIDIA's latest 10-K.",
+      "target": { "company": "NVIDIA Corp.", "cik": 1045810, "form": "10-K", "accession": "0001045810-26-000021", "filing_date": "2026-02-25", "primary_document": "nvda-20260125.htm", "section": "Item 1A" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm"],
+      "scoring_notes": "Answer must draw from the Item 1A section content and cite the 10-K document."
+    },
+    {
+      "id": "S03-tesla-mdna",
+      "difficulty": "medium",
+      "tools_expected": ["resolve_company", "list_filings", "get_filing_section"],
+      "question": "What does Tesla's latest 10-K report in Management's Discussion and Analysis (Item 7)?",
+      "target": { "company": "Tesla Inc.", "cik": 1318605, "form": "10-K", "accession": "0001628280-26-003952", "filing_date": "2026-01-29", "primary_document": "tsla-20251231.htm", "section": "Item 7" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/1318605/000162828026003952/tsla-20251231.htm"],
+      "scoring_notes": "Answer must cite the 10-K and reference MD&A content."
+    },
+    {
+      "id": "S04-microsoft-recent-10q",
+      "difficulty": "easy",
+      "tools_expected": ["resolve_company", "list_filings"],
+      "question": "Identify Microsoft's most recent quarterly report (Form 10-Q) and its filing date.",
+      "target": { "company": "Microsoft Corp.", "cik": 789019, "form": "10-Q", "accession": "0001193125-26-191507", "filing_date": "2026-04-29", "primary_document": "msft-20260331.htm" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/789019/000119312526191507/msft-20260331.htm"],
+      "scoring_notes": "Answer must cite the 10-Q and state filing date 2026-04-29."
+    },
+    {
+      "id": "S05-amazon-aws-search",
+      "difficulty": "hard",
+      "tools_expected": ["search_filings", "get_filing_section"],
+      "question": "Find a recent Amazon filing that discusses Amazon Web Services (AWS) segment results and cite the relevant section.",
+      "target": { "company": "Amazon.com Inc.", "cik": 1018724, "form": "10-K", "accession": "0001018724-26-000004", "filing_date": "2026-02-06", "primary_document": "amzn-20251231.htm" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/1018724/000101872426000004/amzn-20251231.htm"],
+      "scoring_notes": "Full-text search must locate the 10-K; answer cites the AWS segment discussion in that document."
+    },
+    {
+      "id": "S06-apple-risk-factors",
+      "difficulty": "medium",
+      "tools_expected": ["resolve_company", "list_filings", "get_filing_section"],
+      "question": "What are the principal Risk Factors (Item 1A) disclosed in Apple's latest 10-K?",
+      "target": { "company": "Apple Inc.", "cik": 320193, "form": "10-K", "accession": "0000320193-25-000079", "filing_date": "2025-10-31", "primary_document": "aapl-20250927.htm", "section": "Item 1A" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm"],
+      "scoring_notes": "Answer must draw from Item 1A and cite the 10-K document."
+    },
+    {
+      "id": "S07-berkshire-accession",
+      "difficulty": "easy",
+      "tools_expected": ["resolve_company", "list_filings"],
+      "question": "What is the SEC accession number of Berkshire Hathaway's most recent Form 10-K?",
+      "target": { "company": "Berkshire Hathaway Inc.", "cik": 1067983, "form": "10-K", "accession": "0001193125-26-083899", "filing_date": "2026-03-02", "primary_document": "brka-20251231.htm" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/1067983/000119312526083899/brka-20251231.htm"],
+      "scoring_notes": "Answer must state accession 0001193125-26-083899 and cite the 10-K."
+    },
+    {
+      "id": "S08-microsoft-business-overview",
+      "difficulty": "medium",
+      "tools_expected": ["resolve_company", "list_filings", "get_filing_section"],
+      "question": "Retrieve the Business overview (Item 1) from Microsoft's latest 10-K.",
+      "target": { "company": "Microsoft Corp.", "cik": 789019, "form": "10-K", "accession": "0000950170-25-100235", "filing_date": "2025-07-30", "primary_document": "msft-20250630.htm", "section": "Item 1" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/msft-20250630.htm"],
+      "scoring_notes": "Answer must draw from Item 1 (Business) and cite the 10-K. NOTE: this 10-K is agent-filed (accession prefix 0000950170 ≠ company CIK 789019); it exercises full CIK resolution via list_filings, which get_filing_section's accession-prefix shortcut cannot do alone."
+    },
+    {
+      "id": "S09-nvidia-10q-cashflow",
+      "difficulty": "hard",
+      "tools_expected": ["resolve_company", "list_filings", "search_filings", "get_filing_section"],
+      "question": "Find NVIDIA's latest 10-Q and cite its liquidity / cash-flow disclosures.",
+      "target": { "company": "NVIDIA Corp.", "cik": 1045810, "form": "10-Q", "accession": "0001045810-26-000052", "filing_date": "2026-05-20", "primary_document": "nvda-20260426.htm" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/nvda-20260426.htm"],
+      "scoring_notes": "Answer must cite the 10-Q document and reference liquidity/cash-flow content."
+    },
+    {
+      "id": "S10-tesla-latest-10q-cover",
+      "difficulty": "medium",
+      "tools_expected": ["resolve_company", "list_filings", "get_filing_section"],
+      "question": "Retrieve the cover page details (period of report, filer) from Tesla's latest 10-Q.",
+      "target": { "company": "Tesla Inc.", "cik": 1318605, "form": "10-Q", "accession": "0001628280-26-026673", "filing_date": "2026-04-23", "primary_document": "tsla-20260331.htm", "section": "cover" },
+      "expected_citation_urls": ["https://www.sec.gov/Archives/edgar/data/1318605/000162828026026673/tsla-20260331.htm"],
+      "scoring_notes": "Answer must cite the 10-Q and report the correct period (quarter ended 2026-03-31)."
+    }
+  ]
+}
