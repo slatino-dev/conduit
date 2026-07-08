@@ -48,7 +48,7 @@ export interface Env {
   EDGAR_BUDGET_CAPACITY?: string;
   /** Global EDGAR token-bucket refill tokens/sec (default 10). */
   EDGAR_BUDGET_REFILL_PER_SEC?: string;
-  /** Inbound per-caller sliding-window ceiling (default 60). */
+  /** Inbound per-caller sliding-window ceiling (default 30 — DEFAULT_CALLER_MAX). */
   RL_CALLER_MAX?: string;
   /** Inbound per-caller sliding-window length in ms (default 60000). */
   RL_CALLER_WINDOW_MS?: string;

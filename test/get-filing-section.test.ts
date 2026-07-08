@@ -6,7 +6,7 @@ import { auditLog } from "../src/db/schema";
 import { EdgarClient } from "../src/edgar/client";
 import { noopBudget } from "../src/edgar/budget";
 import { runGetFilingSection } from "../src/tools/runner";
-import { auditParamsHash, getFilingSection } from "../src/tools/get_filing_section";
+import { auditParamsHash, encodeCursor, getFilingSection } from "../src/tools/get_filing_section";
 
 /**
  * get_filing_section integration — the real workerd runtime, the real global fetch
@@ -16,7 +16,9 @@ import { auditParamsHash, getFilingSection } from "../src/tools/get_filing_secti
  */
 const SEC = "https://www.sec.gov";
 const client = () => EdgarClient.fromEnv(env, noopBudget, caches.default);
-const ctx = () => ({ client: client(), db: env.DB });
+// cursorSecret is the deployment HASH_SALT (test binding) — cursors are HMAC-signed, so
+// the tool must be handed the same secret it will verify the next page's cursor against.
+const ctx = () => ({ client: client(), db: env.DB, cursorSecret: env.HASH_SALT! });
 
 // A tiny synthetic filing document with a locatable section.
 const DOC_HTML =
@@ -107,14 +109,43 @@ describe("get_filing_section tool", () => {
     fetchMock.get(SEC).intercept({ path: `/Archives/edgar/data/320193/${accNoDash}/${doc}`, method: "GET" }).reply(200, body).times(2);
 
     // Page 1 via an explicit small-window cursor (the public default window is 512 KiB;
-    // a crafted cursor lets the test page a tiny synthetic body deterministically).
-    const first = await getFilingSection({ accession_no: "0000320193-25-000104", document: doc, cursor: btoa(JSON.stringify({ byte_offset: 0, window_bytes: win, document: doc })) }, ctx());
+    // a signed small-window cursor lets the test page a tiny synthetic body
+    // deterministically — minted with the same HMAC secret the tool verifies against).
+    const page1Cursor = await encodeCursor(env.HASH_SALT!, { byte_offset: 0, window_bytes: win, document: doc });
+    const first = await getFilingSection({ accession_no: "0000320193-25-000104", document: doc, cursor: page1Cursor }, ctx());
     expect(first.output.cursor).not.toBeNull();
     expect(first.output.window.start_byte).toBe(0);
 
     const second = await getFilingSection({ accession_no: "0000320193-25-000104", document: doc, cursor: first.output.cursor! }, ctx());
     expect(second.output.window.start_byte).toBe(win);
     expect(second.output.content_markdown).toContain("SECOND_WINDOW_MARKER");
+  });
+
+  it("rejects a forged cursor (bad signature) as QueryInvalid before any fetch", async () => {
+    // A hand-crafted cursor carrying a huge byte_offset — the amplification an attacker
+    // would use to force a full-document SEC download. Unsigned/mis-signed → rejected with
+    // NO upstream fetch (no interceptor registered here; a fetch would throw).
+    const forged = btoa(JSON.stringify({ byte_offset: 9_000_000, window_bytes: 64, document: "aapl.htm" }));
+    const res = await runGetFilingSection(
+      { accession_no: "0000320193-25-000106", document: "aapl.htm", cursor: forged },
+      ctx(),
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.code).toBe("QueryInvalid");
+
+    // Tampering with the payload of a genuinely signed cursor also fails verification:
+    // the original signature no longer matches the swapped-in high-offset payload.
+    const good = await encodeCursor(env.HASH_SALT!, { byte_offset: 0, window_bytes: 64, document: "aapl.htm" });
+    const sig = good.slice(good.lastIndexOf(".") + 1);
+    const tampered = `${btoa(JSON.stringify({ byte_offset: 9_000_000, window_bytes: 64, document: "aapl.htm" }))}.${sig}`;
+    const res2 = await runGetFilingSection(
+      { accession_no: "0000320193-25-000106", document: "aapl.htm", cursor: tampered },
+      ctx(),
+    );
+    expect(res2.ok).toBe(false);
+    if (res2.ok) return;
+    expect(res2.error.code).toBe("QueryInvalid");
   });
 
   it("maps an index 404 to FilingNotFound (audited as an error outcome)", async () => {

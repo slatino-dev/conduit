@@ -53,8 +53,19 @@ export interface SecurityConfig {
 const intFromEnv = z.coerce.number().int().nonnegative();
 
 /**
+ * [FLAGGED DEFAULT — RATIFY WITH THE POSTURE] Per-caller inbound sliding-window ceiling.
+ * Tightened from 60 to 30 req/min (charter review finding: the audit write is a D1
+ * free-tier DoS amplifier, and the per-IP ceiling is the cap on audited writes a single
+ * IP can force). 30/min (0.5 req/s) still comfortably covers an interactive research
+ * session paging filing sections while halving a single IP's worst-case daily write
+ * pressure; the global 10 req/s EDGAR budget remains the real ceiling on upstream work.
+ */
+export const DEFAULT_CALLER_MAX = 30;
+
+/**
  * Parse-don't-validate the env-overridable knobs. Production leaves them unset and gets
- * the SEC-fair-access default (10 req/s) plus a 60-req/min per-caller inbound ceiling.
+ * the SEC-fair-access default (10 req/s) plus a {@link DEFAULT_CALLER_MAX}-req/min
+ * per-caller inbound ceiling.
  */
 export function securityConfigFromEnv(env: Env): SecurityConfig {
   const cap = env.EDGAR_BUDGET_CAPACITY;
@@ -65,7 +76,7 @@ export function securityConfigFromEnv(env: Env): SecurityConfig {
     edgarCapacity: cap !== undefined ? intFromEnv.parse(cap) : MAX_UPSTREAM_REQS_PER_SEC,
     edgarRefillPerSec:
       refill !== undefined ? intFromEnv.parse(refill) : MAX_UPSTREAM_REQS_PER_SEC,
-    callerMax: cmax !== undefined ? intFromEnv.parse(cmax) : 60,
+    callerMax: cmax !== undefined ? intFromEnv.parse(cmax) : DEFAULT_CALLER_MAX,
     callerWindowMs: cwin !== undefined ? intFromEnv.parse(cwin) : 60_000,
   };
 }

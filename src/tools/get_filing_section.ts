@@ -10,7 +10,7 @@ import {
 import { EdgarClient } from "../edgar/client";
 import { FilingNotFound, PayloadTooLarge, QueryInvalid, SectionNotFound } from "../edgar/errors";
 import { extractSection } from "../extraction/section";
-import { paramsHash } from "../util/ids";
+import { hmacHex, paramsHash, timingSafeEqualHex } from "../util/ids";
 
 /**
  * Tool: get_filing_section — fetch one bounded section of a filing as markdown with a
@@ -56,22 +56,43 @@ interface CursorState {
   document: string;
 }
 
-function encodeCursor(s: CursorState): string {
-  return btoa(JSON.stringify(s));
+const cursorShape = z.object({
+  byte_offset: z.number().int().nonnegative(),
+  window_bytes: z.number().int().positive().max(WINDOW_BYTES),
+  document: z.string().regex(DOC_NAME_RE),
+});
+
+/**
+ * Cursors are HMAC-SIGNED with the per-deployment secret (the client-id HASH_SALT) and
+ * carry the format `base64(payload).hexSig`. This is an INTEGRITY boundary, not just an
+ * opaque encoding: a caller cannot forge or tamper a cursor, so `byte_offset` is only
+ * ever a value the server itself minted (offset + windowBytes, emitted only while the
+ * real document has more bytes). Without this, a crafted cursor carrying a huge
+ * `byte_offset` would make the client stream-and-discard the entire document (one
+ * full-doc SEC download per request) — a per-request amplification that drains the
+ * shared 10 req/s EDGAR budget the posture protects. The signature closes that: a forged
+ * or mutated cursor fails verification and is rejected as QueryInvalid BEFORE any fetch.
+ */
+export async function encodeCursor(secret: string, s: CursorState): Promise<string> {
+  const payload = btoa(JSON.stringify(s));
+  const sig = await hmacHex(secret, payload);
+  return `${payload}.${sig}`;
 }
-function decodeCursor(raw: string): CursorState {
+async function decodeCursor(secret: string, raw: string): Promise<CursorState> {
+  const dot = raw.lastIndexOf(".");
+  if (dot <= 0 || dot === raw.length - 1) throw new QueryInvalid("cursor is malformed");
+  const payload = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  const expected = await hmacHex(secret, payload);
+  // Reject forged/tampered cursors before any work — verify signature first.
+  if (!timingSafeEqualHex(sig, expected)) throw new QueryInvalid("cursor signature invalid");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(atob(raw));
+    parsed = JSON.parse(atob(payload));
   } catch {
     throw new QueryInvalid("cursor is not decodable");
   }
-  const shape = z.object({
-    byte_offset: z.number().int().nonnegative(),
-    window_bytes: z.number().int().positive().max(WINDOW_BYTES),
-    document: z.string().regex(DOC_NAME_RE),
-  });
-  const r = shape.safeParse(parsed);
+  const r = cursorShape.safeParse(parsed);
   if (!r.success) throw new QueryInvalid("cursor payload is invalid");
   return r.data;
 }
@@ -130,6 +151,13 @@ export interface ToolContext {
    * identification). Null when unresolved (e.g. direct unit-test calls). Never a raw id.
    */
   clientHash?: string | null;
+  /**
+   * Secret used to HMAC-sign continuation cursors (the deployment HASH_SALT). Required:
+   * the tool can always emit a continuation cursor, so it always needs signing capability.
+   * The dev route / /mcp pass the resolved salt; the same secret verifies cursors on the
+   * next page. See {@link encodeCursor}.
+   */
+  cursorSecret: string;
 }
 
 /**
@@ -151,7 +179,7 @@ export async function getFilingSection(
   let indexUpstream = 0;
 
   if (input.cursor) {
-    const cur = decodeCursor(input.cursor);
+    const cur = await decodeCursor(ctx.cursorSecret, input.cursor);
     offset = cur.byte_offset;
     windowBytes = cur.window_bytes;
     document = cur.document; // resolved on the first page — warm pages skip index.json
@@ -177,7 +205,11 @@ export async function getFilingSection(
   // More content? A full window means we likely didn't reach the end.
   const hasMore = win.bytes.length === windowBytes && (total === null || endByte + 1 < total);
   const nextCursor = hasMore
-    ? encodeCursor({ byte_offset: offset + windowBytes, window_bytes: windowBytes, document })
+    ? await encodeCursor(ctx.cursorSecret, {
+        byte_offset: offset + windowBytes,
+        window_bytes: windowBytes,
+        document,
+      })
     : null;
 
   if (input.section && extracted.sectionMissing) {

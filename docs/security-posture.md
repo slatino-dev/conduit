@@ -24,6 +24,36 @@ what landed, the decisions taken, and what stays deferred.
 | Input validation at the boundary (Zod) → 422 | tool Zod schema + `QueryInvalid` | `security-posture.test.ts` (422) |
 | Outbound containment: host allow-list + `CIK_RE`/`ACCESSION_RE`/`DOC_NAME_RE` charset gates; URLs built only from validated params; no client/model URL fetched | `edgar/config.ts`, `edgar/client.ts` | existing `edgar-client.test.ts` + charset gate assertion |
 
+## Charter-review hardening (2026-07-08, post-implementation)
+
+Three findings from the charter's adversarial review, fixed before `/mcp` mounts:
+
+- **Signed continuation cursors (forgery → EDGAR-budget amplification).** Cursors were
+  unsigned base64 JSON with an unbounded `byte_offset`; a forged cursor could make the
+  client stream-and-discard an entire document (one full-doc SEC download per request),
+  draining the shared 10 req/s budget the posture protects. Cursors are now HMAC-SHA256
+  signed with `HASH_SALT` (format `base64(payload).hexSig`, constant-time verify) so
+  `byte_offset` is only ever a value the server itself minted; a forged/tampered cursor is
+  rejected as `QueryInvalid` BEFORE any fetch. `tools/get_filing_section.ts` (`encodeCursor`/
+  `decodeCursor`), `util/ids.ts` (`hmacHex`, `timingSafeEqualHex`). Test:
+  `get-filing-section.test.ts` (forged + tampered cursor → `QueryInvalid`, no fetch);
+  runtime: `wrangler dev` → `422 "cursor signature invalid"`.
+- **Audit ledger no longer a D1-write DoS amplifier.** The audit write is bound by the
+  100k-writes/day D1 cap. Two changes: (1) pre-fetch validation failures (`QueryInvalid`)
+  are NO LONGER audited — cheap invalid traffic on the keyless surface cannot amplify into
+  D1 writes; (2) the audit write is NON-FATAL (`safeAudit`: catch + structured-log +
+  degrade) so ledger exhaustion returns the tool result instead of 500-ing the whole
+  surface. Per-caller ceiling tightened 60→30 req/min (`DEFAULT_CALLER_MAX`). `tools/runner.ts`,
+  `security/config.ts`. Tests: `security-posture.test.ts` (validation failure → 0 audit
+  rows; audited outcome still writes `client_hash`); runtime: 5 validation failures → 0-row
+  D1 delta.
+- **Invariant #11 overclaim corrected.** ARCHITECTURE claimed the window bounds
+  *bytes-fetched*; under the confirmed 200-fallback (SEC ignores Range) only CPU/memory are
+  window-bounded — deep paging is `O(docSize²/window)` SEC egress (bench: ≈233 MiB / ×15.5
+  for a 15 MiB 10-K). Text corrected; a deep-paging cache-fill strategy + a deployed-Worker
+  deep-fill timing gate are recorded as pre-exposure requirements. `ARCHITECTURE.md` #11,
+  `scripts/bench-extract.ts` (egress-amplification report).
+
 ## Key decisions
 
 - **One coordinator DO, in-memory state.** A single instance (`idFromName "global"`) is the
@@ -43,8 +73,8 @@ what landed, the decisions taken, and what stays deferred.
   tools that use them (Phase 2) — not invented before their surface exists.
 - **Test-only tuning via env, never secrets in git.** `RL_CALLER_MAX`, window, and the
   budget capacity/refill are env-overridable ONLY so vitest can trip a limit deterministically;
-  production leaves them unset and gets the SEC-fair-access defaults (10 req/s; 60 req/min per
-  caller). `HASH_SALT` is a real secret (`wrangler secret put HASH_SALT`), never in git.
+  production leaves them unset and gets the SEC-fair-access defaults (10 req/s; 30 req/min per
+  caller — `DEFAULT_CALLER_MAX`). `HASH_SALT` is a real secret (`wrangler secret put HASH_SALT`), never in git.
 
 ## Deferred (recorded, not built this session)
 

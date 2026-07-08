@@ -13,6 +13,7 @@ import {
   type AppEnv,
 } from "./security/middleware";
 import { internalErrorResponse, problemResponse } from "./security/problem";
+import { resolveHashSalt } from "./security/config";
 
 /**
  * Conduit — remote MCP server over SEC EDGAR (Cloudflare Worker, Hono).
@@ -68,6 +69,9 @@ api.post("/dev/tools/get_filing_section", async (c) => {
     client,
     db: c.env.DB,
     clientHash: c.get("clientHash"),
+    // Same secret the clientIdentify middleware already validated (fail-closed) — reused
+    // to HMAC-sign continuation cursors so a caller cannot forge a byte_offset.
+    cursorSecret: resolveHashSalt(c.env),
   });
   if (result.ok) return c.json(result.output, 200);
   return problemResponse(c, result.error);
