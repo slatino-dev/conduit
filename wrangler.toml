@@ -28,14 +28,14 @@ directory = "./public"
 [[d1_databases]]
 binding = "DB"
 database_name = "conduit"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "7d8aa11f-b5c3-42ad-8d81-bab4aa2e51ea"
 migrations_dir = "migrations"
 
 # Small hot JSON cache (submissions, ticker map, FTS pages) — under the 1,000-writes/day
 # KV cap per ARCHITECTURE. Immutable filing documents use the free Cache API, not KV.
 [[kv_namespaces]]
 binding = "CACHE_KV"
-id = "0000000000000000000000000000dead"
+id = "827908a25b99445ab029c85dcee565aa"
 
 # ─── Durable Object: coordinator — [SECURITY/Opus] v0.5 posture ────────────────────
 # The single DO that serializes the global ≤10 req/s SEC fair-access budget
