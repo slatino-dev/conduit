@@ -20,6 +20,10 @@ import type { ToolContext } from "./context";
  * dates are ISO. Each page is one efts `from`-offset window; we return up to `limit` hits and
  * page via a signed cursor whose `from` is bound to a hash of the filter set, so a cursor
  * cannot be replayed against a different query/forms/dates (verified below). See util/cursor.
+ *
+ * A `limit` above efts's page size still yields at most one page's worth per call plus a
+ * continuation cursor (invariant #10: exactly one fetch/call) — so a caller must treat a
+ * non-null cursor as authoritative and NOT read a short page as end-of-results.
  */
 const FORM_RE = /^[A-Za-z0-9/-]{1,20}$/;
 
@@ -152,9 +156,15 @@ export async function searchFilings(
   if (!parsedPage.success) throw new UpstreamUnavailable("efts response has unexpected shape");
   const body = parsedPage.data.hits;
 
+  // `consumed` counts RAW hits walked past (emitted OR citation-filtered), because efts's
+  // `from` is a global offset over the raw result list — the next page's offset must advance
+  // by consumed, not by emitted, or a dropped hit would be re-emitted (dupe) on the next page
+  // and a fully-filtered page would falsely read as end-of-results (silent truncation).
   const hits: SearchHit[] = [];
+  let consumed = 0;
   for (const raw of body.hits) {
     if (hits.length >= input.limit) break;
+    consumed++;
     const s = raw._source;
     const accession = s.adsh;
     const cik = s.ciks[0];
@@ -179,8 +189,8 @@ export async function searchFilings(
   }
 
   const total = body.total ?? null;
-  const nextFrom = from + hits.length;
-  const hasMore = total !== null && hits.length > 0 && nextFrom < total.value;
+  const nextFrom = from + consumed;
+  const hasMore = total !== null && consumed > 0 && nextFrom < total.value;
   const cursor = hasMore
     ? await encodeSignedCursor(ctx.cursorSecret, { fhash, from: nextFrom })
     : null;

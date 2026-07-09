@@ -143,6 +143,34 @@ describe("search_filings tool", () => {
     expect(page2.output.hits[1]!.accession_no).toBe("0001047469-16-010442");
   });
 
+  it("advances the offset over citation-filtered hits so the next page never dupes", async () => {
+    // Malform hit index 1 (non-numeric cik) so it is dropped by the citation-safety filter.
+    // With limit=2 the page emits h0 + h2 but CONSUMES 3 raw hits, so the next page must
+    // start at from=3 (not from=2, which would re-emit h2).
+    const malformed = structuredClone(eftsFixture) as typeof eftsFixture;
+    malformed.hits.hits[1]!._source.ciks = ["not-a-cik"];
+    interceptSearch((p) => p.includes("from=0"), JSON.stringify(malformed));
+    interceptSearch((p) => p.includes("from=3"), pageAt(3));
+
+    const page1 = await runSearchFilings({ query: "climate change", limit: 2 }, ctx());
+    expect(page1.ok).toBe(true);
+    if (!page1.ok) return;
+    expect(page1.output.hits.map((h) => h.accession_no)).toEqual([
+      "0001144519-18-000008", // h0
+      "0001144519-20-000004", // h2 (h1 filtered out)
+    ]);
+    expect(page1.output.cursor).not.toBeNull();
+
+    const page2 = await runSearchFilings(
+      { query: "climate change", limit: 2, cursor: page1.output.cursor! },
+      ctx(),
+    );
+    expect(page2.ok).toBe(true);
+    if (!page2.ok) return;
+    // Offset advanced by 3 (2 emitted + 1 filtered) → page 2 starts at h3, no dupe of h2.
+    expect(page2.output.hits[0]!.accession_no).toBe("0001047469-16-010442");
+  });
+
   it("serves an identical repeat call from KV with zero upstream fetches", async () => {
     // ONE interceptor: the first call fetches + caches the fts page in KV under `fts:…`; the
     // identical second call reads that entry, so a second interceptor would stay pending.
