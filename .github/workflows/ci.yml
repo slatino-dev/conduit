@@ -1,10 +1,10 @@
 name: CI
 
-# Types / lint / unit + migration check on every push and PR.
-# There is intentionally NO deploy job (see README + ARCHITECTURE item 8):
-# deploy is blocked pending the [SECURITY/Opus] v0.5 security posture. The absence
-# of this job is one layer; wrangler.toml (workers_dev=false, no routes) and the
-# scripts/deploy-guard.mjs non-zero exit are the other two.
+# Types / lint / unit + migration check on every push and PR, plus a deploy job
+# on main (added 2026-07-09 after Sam ratified the v0.5 security posture — this was
+# deploy guard 3, now lifted alongside the wrangler.toml publish target and the
+# removed scripts/deploy-guard.mjs). The deploy job needs a CLOUDFLARE_API_TOKEN
+# repo secret (Workers Scripts:Edit + D1:Edit); it publishes to conduit.samlatino.dev.
 
 on:
   push:
@@ -59,3 +59,22 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Deploy guard 3 (lifted 2026-07-09): publish to conduit.samlatino.dev on main only,
+  # after verify + secret-scan pass. Requires the CLOUDFLARE_API_TOKEN repo secret.
+  deploy:
+    needs: [verify, secret-scan]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Deploy (wrangler)
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

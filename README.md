@@ -59,7 +59,7 @@ curl http://localhost:8787/healthz
 | `npm run lint` | ESLint. |
 | `npm run migrate:generate` | drizzle-kit generates a new versioned migration from `src/db/schema.ts`. |
 | `npm run migrate` | Apply migrations to local D1 (`wrangler d1 migrations apply`). Never `db push`. |
-| `npm run deploy` | **Blocked** — exits non-zero (security-posture gate). |
+| `npm run deploy` | `wrangler deploy` to `conduit.samlatino.dev` (posture ratified 2026-07-09). |
 
 ## License
 

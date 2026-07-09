@@ -98,7 +98,7 @@ Every mechanism here is designed, implemented, and reviewed by Opus 4.8 only.
 - Vectorize NOT used by Conduit (search is EDGAR full-text, not embeddings), so its limits do not apply.
 
 ## Runbook
-`npm run dev` (wrangler dev, local D1/DO/KV) · `npm test` (vitest-pool-workers) · `npm run migrate` (drizzle-kit generate + wrangler d1 migrations apply) · `npm run deploy` (CI-only on main; local deploy blocked) · `npm run evals` (promptfoo citation suite) · `npm run conformance` (drives the MCP surface from outside: descriptions ≤80 chars, defer hints, read-only classes).
+`npm run dev` (wrangler dev, local D1/DO/KV) · `npm test` (vitest-pool-workers) · `npm run migrate` (drizzle-kit generate + wrangler d1 migrations apply) · `npm run deploy` (`wrangler deploy` to conduit.samlatino.dev; also runs in CI on main) · `npm run evals` (promptfoo citation suite) · `npm run conformance` (drives the MCP surface from outside: descriptions ≤80 chars, defer hints, read-only classes).
 
 ## Anti-list
 No Cloudflare Queues (paid) · no stdio transport · no LLM inside the tool layer · no raw `JSON.parse` of EDGAR payloads (Zod everywhere) · no `latest` pins on SDK deps · no client- or model-supplied URL ever fetched · no dashboard/telemetry feature before its API contract test exists · no cache write on a hit (KV write budget).

@@ -21,8 +21,7 @@
     "bench:extract": "tsx scripts/bench-extract.ts",
     "fixtures:refresh": "node scripts/fetch-fixtures.mjs",
     "cf-typegen": "wrangler types",
-    "deploy": "node scripts/deploy-guard.mjs",
-    "predeploy": "node scripts/deploy-guard.mjs"
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.9.9",
@@ -38,6 +37,7 @@
     "wrangler": "^4.40.0"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "drizzle-orm": "^0.44.5",
     "hono": "^4.9.9",
     "zod": "^4.1.11"
