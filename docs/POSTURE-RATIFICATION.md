@@ -98,7 +98,7 @@ Ratifying this posture does not approve any of the following. Each is a separate
 This is a checklist, not something this session executes. Steps b onward are the Opus
 security session's and the build sessions' work, in order.
 
-- [ ] **a. You sign** the ratification line in section 5 (or send back changes).
+- [x] **a. You sign** the ratification line in section 5 (or send back changes). Signed by Sam 2026-07-09.
 - [ ] **b. Opus security session** provisions real Cloudflare resources: D1 database, KV
       namespace, the coordinator Durable Object; wires their real IDs into `wrangler.toml`;
       adds a route or custom domain (`conduit.samlatino.dev`); sets the `HASH_SALT` Worker
@@ -129,8 +129,12 @@ accepted, and the scope boundaries in section 3 understood. On sign-off, the Opu
 session is authorized to provision real infrastructure and lift the three deploy guards in a
 later commit, per the sequence in section 4.
 
-- Posture ratified by Sam: ______________________  Date: ____________
-- Or: changes requested (note here): ______________________________________________
+- Posture ratified by Sam: **Sam Latino** (decision "Ratify; proceed to deploy", recorded via the Opus 4.8 security session)  Date: **2026-07-09**
+- Or: changes requested (note here): none.
 
 Until this line is signed, deploy stays blocked and runtime evidence remains local
 `wrangler dev` only.
+
+> **RATIFIED 2026-07-09.** With sign-off recorded above, the Opus security session is
+> authorized to provision real infrastructure and lift the three deploy guards in a later
+> commit, per section 4. Deploy is unblocked as of this ratification.

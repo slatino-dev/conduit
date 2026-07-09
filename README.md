@@ -31,15 +31,15 @@ This repository is at **Phase 0 scaffold**. What exists today:
    `Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com`
    This ratifies only the contact string; deploy remains blocked pending posture ratification (below).
 
-## 🚫 No deploy yet — awaiting posture ratification
+## ✅ Deploy unblocked — posture ratified (2026-07-09)
 
-The v0.5 security posture is now **implemented and tested** (`docs/security-posture.md`), but deploy stays **physically blocked** by three independent layers, pending Sam's explicit **ratification** of the posture:
+Sam ratified the v0.5 security posture on 2026-07-09 (`docs/POSTURE-RATIFICATION.md` §5). The three deploy guards that previously blocked publish were then lifted by the Opus security session in later commits (so guard removal lands in git history *after* the posture, never before):
 
-1. **No CI deploy job** exists (`.github/workflows/ci.yml` runs verification only).
-2. **No publish target:** `wrangler.toml` sets `workers_dev = false` and declares no routes / custom domain, so a bare `wrangler deploy` has nowhere to publish.
-3. **Guard script:** `npm run deploy` (and `predeploy`) run `scripts/deploy-guard.mjs`, which exits non-zero with the gate message.
+1. **CI deploy job** added (`.github/workflows/ci.yml` gains a `deploy` job on `main`).
+2. **Publish target** set: `wrangler.toml` declares the `conduit.samlatino.dev` custom domain and real D1 / KV / Durable Object binding IDs.
+3. **Guard script removed:** `npm run deploy` now runs `wrangler deploy` (the `scripts/deploy-guard.mjs` non-zero gate is gone).
 
-Runtime evidence at this phase is **local `wrangler dev` only** — never `--remote`, never a tunnel, never workers.dev. The guards are lifted only after ratification, in a later commit, so their removal lands in git history *after* the posture, never before. A full `security-review` pass over `/mcp` + the EDGAR client + the playground remains a pre-launch gate.
+A full `security-review` pass over `/mcp` + the EDGAR client + the playground remains a pre-launch gate (Phase 2/3). The deep-paging exposure gate on `get_filing_section` for large filers is still capped pending its own ratification + deployed-Worker measurement (ARCHITECTURE #11).
 
 ## Develop
 

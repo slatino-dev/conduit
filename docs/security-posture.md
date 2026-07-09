@@ -5,10 +5,11 @@ and `BUILD-PLAN.md` → Phase 1 SECURITY items. Every mechanism here was designe
 implemented, and reviewed by Opus 4.8 only. The charter is the contract; this file records
 what landed, the decisions taken, and what stays deferred.
 
-> **Deploy remains blocked.** This session implemented the posture but did NOT lift the
-> item-1 deploy guards or author a CI deploy job. Guard removal + deploy authoring are
-> gated on Sam's explicit ratification of this posture (see "Still open" below). Their
-> removal will land in a later commit, so it appears in git history AFTER the posture.
+> **RATIFIED 2026-07-09 — deploy unblocked.** Sam ratified this v0.5 posture on 2026-07-09
+> (see `docs/POSTURE-RATIFICATION.md` §5). The Opus security session subsequently provisioned
+> real infrastructure and lifted the three deploy guards in later commits, so guard removal
+> appears in git history AFTER this posture, per the sequence. The residual risks named
+> below and the scope boundaries in the ratification package stand as accepted.
 
 ## Controls implemented (with the test that proves each)
 
@@ -89,8 +90,8 @@ Three findings from the charter's adversarial review, fixed before `/mcp` mounts
 
 ## Still open (Sam decisions — do NOT resolve here)
 
-- **Ratification of this posture** → only then may the item-1 deploy guards be lifted and a CI
-  deploy job authored (both in a later commit, after this one in git history).
+- **Ratification of this posture** → **RATIFIED (Sam, 2026-07-09).** The item-1 deploy guards
+  were lifted and a CI deploy job authored in later commits, after this one in git history.
 - **EDGAR User-Agent contact identity** (flagged default in `edgar/config.ts`).
 - **License Apache-2.0** (proposed).
 - The binding deployed-Worker CPU measurement on the largest real filer remains the BUILD-PLAN
