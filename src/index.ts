@@ -66,7 +66,7 @@ mcp.use("*", corsBaseline);
 mcp.use("*", inboundBodyLimit);
 mcp.use("*", inboundRateLimit);
 mcp.use("*", clientIdentify);
-mcp.all("*", (c) => handleMcpRequest(c.req.raw));
+mcp.all("*", (c) => handleMcpRequest(c.req.raw, { env: c.env, clientHash: c.get("clientHash") }));
 app.route("/mcp", mcp);
 
 // ─── /api surface — [SECURITY/Opus] inbound stack, in order ─────────────────────────
