@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineWorkersConfig, readD1Migrations } from "@cloudflare/vitest-pool-workers/config";
 
 /**
@@ -19,6 +20,16 @@ const wranglerTomlText = readFileSync("./wrangler.toml", "utf8");
 const aapl10kFixture = readFileSync("./test/fixtures/aapl-10k-1mib.htm", "utf8");
 
 export default defineWorkersConfig({
+  // The MCP SDK's Server statically imports ajv (via AjvJsonSchemaValidator); vitest-pool-
+  // workers' transform cannot parse ajv's CJS. Conduit never runs ajv (tool I/O is zod), so
+  // alias it (and ajv-formats) to inert stubs for tests only. The deployed Worker bundles the
+  // real, dormant ajv via wrangler — this alias is NOT applied to production.
+  resolve: {
+    alias: {
+      ajv: fileURLToPath(new URL("./test/stubs/ajv.mjs", import.meta.url)),
+      "ajv-formats": fileURLToPath(new URL("./test/stubs/ajv-formats.mjs", import.meta.url)),
+    },
+  },
   test: {
     setupFiles: ["./test/apply-migrations.ts"],
     poolOptions: {

@@ -20,6 +20,7 @@ import {
 } from "./security/middleware";
 import { internalErrorResponse, problemResponse } from "./security/problem";
 import { resolveHashSalt } from "./security/config";
+import { handleMcpRequest } from "./mcp/server";
 
 /**
  * Conduit — remote MCP server over SEC EDGAR (Cloudflare Worker, Hono).
@@ -54,6 +55,19 @@ app.get("/healthz", (c) =>
     ts: new Date().toISOString(),
   }),
 );
+
+// ─── /mcp surface — STATELESS streamable-HTTP (invariant #6), [SECURITY/Opus] stack ──
+// The same inbound chain that wraps /api wraps /mcp: CORS baseline → body cap → per-IP
+// abuse control → client identification, then the MCP transport handles the JSON-RPC
+// request. Per-tools/call audit rows are written inside the tool runner (Phase 1 tools).
+// Site-wide security headers already apply via the app-level middleware above.
+const mcp = new Hono<AppEnv>();
+mcp.use("*", corsBaseline);
+mcp.use("*", inboundBodyLimit);
+mcp.use("*", inboundRateLimit);
+mcp.use("*", clientIdentify);
+mcp.all("*", (c) => handleMcpRequest(c.req.raw));
+app.route("/mcp", mcp);
 
 // ─── /api surface — [SECURITY/Opus] inbound stack, in order ─────────────────────────
 // devFlagGate is scoped to /dev/* and registered FIRST so a flag-off dev request 404s
