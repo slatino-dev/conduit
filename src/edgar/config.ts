@@ -8,11 +8,16 @@ import { z } from "zod";
  * edgar/client.ts) must derive its `User-Agent` from `resolveUaContact()` so the
  * fair-access identity has exactly one source of truth.
  *
- * [FLAGGED FOR SAM — RATIFY BEFORE ANY NON-LOCAL TRAFFIC]
- * The DEFAULT contact identity below is PROPOSED, not ratified. SEC's fair-access
- * policy (sec.gov/os/webmaster-faq) requires a declared User-Agent carrying real
- * contact info; an undeclared tool gets a 403. The contact string is intentionally
- * env-configurable (EDGAR_UA_CONTACT) so it is never hardcoded outside this module.
+ * [RATIFIED BY SAM 2026-07-09 — contact identity approved as proposed]
+ * The DEFAULT contact identity below was ratified by Sam on 2026-07-09 exactly as
+ * proposed. SEC's fair-access policy (sec.gov/os/webmaster-faq) requires a declared
+ * User-Agent carrying real contact info; an undeclared tool gets a 403. The contact
+ * string stays env-configurable (EDGAR_UA_CONTACT) so it is never hardcoded outside
+ * this module, and a deployment may still override it without a code change.
+ *
+ * NOTE: this ratification covers ONLY the UA contact string. It does NOT ratify the
+ * v0.5 security posture, which gates deploy separately (README "No deploy yet",
+ * docs/security-posture.md) and remains unratified.
  */
 export const DEFAULT_UA_CONTACT =
   "Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com";

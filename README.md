@@ -27,9 +27,9 @@ This repository is at **Phase 0 scaffold**. What exists today:
 ## ⚠️ Flagged for Sam (unratified)
 
 1. **License — Apache-2.0 (proposed).** Applied now so the public repo is licensed from day one (`LICENSE`, `NOTICE`). Ratify or change before accepting external contributions.
-2. **EDGAR User-Agent contact (proposed).** SEC fair access requires a declared User-Agent with real contact info. The proposed default lives in **one** module (`src/edgar/config.ts`, env-overridable via `EDGAR_UA_CONTACT`):
+2. **EDGAR User-Agent contact — RATIFIED (Sam, 2026-07-09).** SEC fair access requires a declared User-Agent with real contact info. The contact lives in **one** module (`src/edgar/config.ts`, env-overridable via `EDGAR_UA_CONTACT`) and was ratified as proposed:
    `Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com`
-   Ratify the contact string before any non-local traffic.
+   This ratifies only the contact string; deploy remains blocked pending posture ratification (below).
 
 ## 🚫 No deploy yet — awaiting posture ratification
 
