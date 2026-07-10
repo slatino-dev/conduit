@@ -18,6 +18,12 @@ const wranglerTomlText = readFileSync("./wrangler.toml", "utf8");
 // The committed ~1MiB real Apple 10-K fixture, injected as a binding so the workerd
 // execution-proof test can run the extractor over it (workerd has no fs at runtime).
 const aapl10kFixture = readFileSync("./test/fixtures/aapl-10k-1mib.htm", "utf8");
+// A 300KB head slice of the SAME real Apple 10-K — the cover + full table of contents +
+// the real "Item 1A. Risk Factors" body heading + the following "Item 1B" heading. It is
+// the fixture for the TOC-stub regression: the naive extractor keyed on the TOC entry and
+// returned a ~25-char stub; this slice contains both the TOC entry and the real heading so
+// the fix (skip the TOC cluster, anchor on the body heading) is provable over real bytes.
+const aapl10kHeadFixture = readFileSync("./test/fixtures/aapl-10k-head-300k.htm", "utf8");
 
 export default defineWorkersConfig({
   // The MCP SDK's Server statically imports ajv (via AjvJsonSchemaValidator); vitest-pool-
@@ -40,6 +46,7 @@ export default defineWorkersConfig({
             TEST_MIGRATIONS: migrations,
             WRANGLER_TOML_TEXT: wranglerTomlText,
             AAPL_10K_FIXTURE: aapl10kFixture,
+            AAPL_10K_HEAD_FIXTURE: aapl10kHeadFixture,
             // [SECURITY/Opus] test-only tuning: a real HMAC salt so client-id hashing
             // runs, and a SMALL per-caller window so the abuse-control trip test is
             // deterministic (each rate-limit test uses a unique CF-Connecting-IP so the

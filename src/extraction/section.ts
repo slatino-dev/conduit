@@ -23,6 +23,48 @@ const DROP_BLOCKS = ["script", "style", "head"];
  */
 const ITEM_HEADING_RE = /(?:^|\n)[ \t]*#{0,6}[ \t]*(item\s+\d{1,2}[a-z]?)\b/gi;
 
+/**
+ * Table-of-contents discrimination (see {@link markTocEntries}).
+ *
+ * A real 10-K/10-Q lists its items twice in the leading byte window: once in the
+ * table of contents (a tight run of "Item N — Title — page-number" rows) and once as the
+ * actual section headings, each followed by the section body. Keying on the FIRST "Item 1A"
+ * match returns the TOC entry sliced to the next TOC item — a ~25-char stub — instead of
+ * the section prose. The distinguishing structural signal that survives real filings: TOC
+ * entries appear as a LONG run of item headings packed tightly together, whereas a real
+ * heading is separated from the next item heading by the section's body text.
+ *
+ * `TOC_MAX_GAP` — two adjacent item headings closer than this (in stripped-markdown chars)
+ * are "linked". Sized above the longest observed TOC title-row gap (Apple's longest is
+ * ~123 chars) with margin; real section bodies are thousands of chars, far above it.
+ * `TOC_MIN_RUN` — a linked run at least this long is a table of contents, not a handful of
+ * genuinely short consecutive sections. A real 10-K TOC lists ~15–20 items in one run; a
+ * body region rarely chains this many short sections. Both are deliberately generous: the
+ * run-length requirement, not the gap, is what prevents a few short real sections (e.g.
+ * "Item 1B. None.") from being misread as a TOC.
+ */
+const TOC_MAX_GAP = 300;
+const TOC_MIN_RUN = 6;
+
+/**
+ * Flag which item-heading matches belong to a table-of-contents cluster: any maximal run of
+ * `TOC_MIN_RUN`+ consecutive headings each within `TOC_MAX_GAP` of the next. The last match
+ * has no successor, so it is treated as isolated (gap = ∞) and never flagged on its own.
+ */
+function markTocEntries(matches: { idx: number; label: string }[]): boolean[] {
+  const toc = new Array<boolean>(matches.length).fill(false);
+  const gapAfter = (k: number): number =>
+    k + 1 < matches.length ? matches[k + 1]!.idx - matches[k]!.idx : Infinity;
+  let i = 0;
+  while (i < matches.length) {
+    let j = i;
+    while (j + 1 < matches.length && gapAfter(j) <= TOC_MAX_GAP) j++;
+    if (j - i + 1 >= TOC_MIN_RUN) for (let k = i; k <= j; k++) toc[k] = true;
+    i = j + 1;
+  }
+  return toc;
+}
+
 const ENTITIES: Record<string, string> = {
   amp: "&",
   lt: "<",
@@ -167,8 +209,14 @@ export function extractSection(
   while ((m = ITEM_HEADING_RE.exec(md)) !== null) {
     matches.push({ idx: m.index, label: m[1]!.trim() });
   }
+  // Skip table-of-contents entries (a tight run of item headings) and anchor on the real
+  // section heading, whose body text separates it from the next item heading. If only TOC
+  // entries for the wanted label are present, the real heading is beyond this window — report
+  // it missing so the caller pages forward via the continuation cursor.
+  const isToc = markTocEntries(matches);
   for (let k = 0; k < matches.length; k++) {
     const mk = matches[k]!;
+    if (isToc[k]) continue;
     if (mk.label.toLowerCase().replace(/\s+/g, " ") === wanted) {
       start = mk.idx;
       startLabel = mk.label;

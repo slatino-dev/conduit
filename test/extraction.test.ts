@@ -4,6 +4,8 @@ import { extractSection, htmlWindowToMarkdown } from "../src/extraction/section"
 
 // The ~1MiB real Apple 10-K fixture, injected as a binding (workerd has no fs at runtime).
 const aapl10kFixture = env.AAPL_10K_FIXTURE;
+// A 300KB head slice of the same filing: cover + full TOC + real Item 1A heading + Item 1B.
+const aapl10kHead = env.AAPL_10K_HEAD_FIXTURE;
 
 /**
  * Extractor unit tests — pure, no network. Also the WORKERD EXECUTION PROOF: the same
@@ -67,6 +69,25 @@ describe("extractSection", () => {
     const r = extractSection(html, { maxChars: 10000, section: "Item 7A" });
     expect(r.sectionMissing).toBe(true);
     expect(r.markdown).toBe("");
+  });
+
+  it("skips the table-of-contents entry and returns the REAL Item 1A body (regression: TOC stub)", () => {
+    // Over the real Apple 10-K, "Item 1A" appears three times in the byte window: the TOC
+    // entry (a tight run of item headings with page numbers), a mid-sentence prose
+    // cross-reference, and the real "Item 1A. Risk Factors" body heading. The old extractor
+    // keyed on the FIRST match — the TOC entry — and sliced to the very next TOC item,
+    // returning a ~25-char stub ("Item 1A.\n\nRisk Factors\n\n5"). The fix must anchor on the
+    // real heading and return substantive body prose bounded to the next section (Item 1B).
+    const r = extractSection(aapl10kHead, { maxChars: 32 * 1024, section: "Item 1A" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.sectionLabel?.toLowerCase()).toBe("item 1a");
+    // Real body prose, not the TOC stub.
+    expect(r.markdown).toContain("The following summarizes");
+    expect(r.markdown.length).toBeGreaterThan(1000); // stub was ~25 chars
+    // Bounded to the section: the next heading's title (Item 1B) must NOT bleed in.
+    expect(r.markdown).not.toContain("Unresolved Staff Comments");
+    // And it is emphatically not the sliced-TOC stub the bug produced.
+    expect(r.markdown).not.toBe("Item 1A.\n\nRisk Factors\n\n5");
   });
 
   it("executes over the committed 1MiB real Apple 10-K fixture (workerd proof)", () => {
