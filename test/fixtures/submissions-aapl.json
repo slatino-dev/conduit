@@ -1,0 +1,175 @@
+{
+  "_fixture": "Trimmed from https://data.sec.gov/submissions/CIK0000320193.json (Apple, fetched 2026-07-08). Header verbatim; filings.recent reduced from ~1000 rows to a representative slice.",
+  "cik": "0000320193",
+  "entityType": "operating",
+  "sic": "3571",
+  "sicDescription": "Electronic Computers",
+  "name": "Apple Inc.",
+  "tickers": [
+    "AAPL"
+  ],
+  "exchanges": [
+    "Nasdaq"
+  ],
+  "ein": "942404110",
+  "fiscalYearEnd": "0926",
+  "stateOfIncorporation": "CA",
+  "stateOfIncorporationDescription": "CA",
+  "formerNames": [
+    {
+      "name": "APPLE INC",
+      "from": "2007-01-10T05:00:00.000Z",
+      "to": "2019-08-05T04:00:00.000Z"
+    },
+    {
+      "name": "APPLE COMPUTER INC",
+      "from": "1994-01-26T05:00:00.000Z",
+      "to": "2007-01-04T05:00:00.000Z"
+    },
+    {
+      "name": "APPLE COMPUTER INC/ FA",
+      "from": "1997-07-28T04:00:00.000Z",
+      "to": "1997-07-28T04:00:00.000Z"
+    }
+  ],
+  "filings": {
+    "recent": {
+      "accessionNumber": [
+        "0001140361-26-025622",
+        "0001140361-26-025620",
+        "0000320193-26-000013",
+        "0000320193-26-000011",
+        "0000320193-26-000006",
+        "0000320193-25-000079"
+      ],
+      "filingDate": [
+        "2026-06-17",
+        "2026-06-17",
+        "2026-05-01",
+        "2026-04-30",
+        "2026-01-30",
+        "2025-10-31"
+      ],
+      "reportDate": [
+        "2026-06-15",
+        "2026-06-15",
+        "2026-03-28",
+        "2026-04-30",
+        "2025-12-27",
+        "2025-09-27"
+      ],
+      "acceptanceDateTime": [
+        "2026-06-17T22:40:43.000Z",
+        "2026-06-17T22:30:15.000Z",
+        "2026-05-01T10:01:00.000Z",
+        "2026-04-30T20:30:41.000Z",
+        "2026-01-30T11:01:32.000Z",
+        "2025-10-31T10:01:26.000Z"
+      ],
+      "act": [
+        "",
+        "",
+        "34",
+        "34",
+        "34",
+        "34"
+      ],
+      "form": [
+        "4",
+        "4",
+        "10-Q",
+        "8-K",
+        "10-Q",
+        "10-K"
+      ],
+      "fileNumber": [
+        "",
+        "",
+        "001-36743",
+        "001-36743",
+        "001-36743",
+        "001-36743"
+      ],
+      "filmNumber": [
+        "",
+        "",
+        "26928636",
+        "26926130",
+        "26580330",
+        "251437791"
+      ],
+      "items": [
+        "",
+        "",
+        "",
+        "2.02,9.01",
+        "",
+        ""
+      ],
+      "core_type": [
+        "4",
+        "4",
+        "XBRL",
+        "XBRL",
+        "XBRL",
+        "XBRL"
+      ],
+      "size": [
+        9220,
+        10141,
+        5809851,
+        412047,
+        5191740,
+        9392337
+      ],
+      "isXBRL": [
+        0,
+        0,
+        1,
+        1,
+        1,
+        1
+      ],
+      "isInlineXBRL": [
+        0,
+        0,
+        1,
+        1,
+        1,
+        1
+      ],
+      "isXBRLNumeric": [
+        0,
+        0,
+        1,
+        0,
+        null,
+        null
+      ],
+      "primaryDocument": [
+        "xslF345X06/form4.xml",
+        "xslF345X06/form4.xml",
+        "aapl-20260328.htm",
+        "aapl-20260430.htm",
+        "aapl-20251227.htm",
+        "aapl-20250927.htm"
+      ],
+      "primaryDocDescription": [
+        "FORM 4",
+        "FORM 4",
+        "10-Q",
+        "8-K",
+        "10-Q",
+        "10-K"
+      ]
+    },
+    "files": [
+      {
+        "name": "CIK0000320193-submissions-001.json",
+        "filingCount": 1236,
+        "filingFrom": "1994-01-26",
+        "filingTo": "2015-05-27"
+      }
+    ]
+  }
+}

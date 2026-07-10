@@ -41,3 +41,33 @@ export async function paramsHash(params: Record<string, unknown>): Promise<strin
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+/**
+ * Keyed HMAC-SHA256 of `msg` as lowercase hex. The general-purpose signing primitive
+ * (continuation-cursor integrity in the tool layer; the client-id hasher has its own
+ * copy so the two never share a call path). Never store the message, only this digest.
+ */
+export async function hmacHex(secret: string, msg: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Constant-time equality for two equal-length hex strings. Short-circuits ONLY on a
+ * length mismatch (safe: our signatures are fixed 64-hex); otherwise compares every
+ * character so a forged signature cannot be probed byte-by-byte via timing.
+ */
+export function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}

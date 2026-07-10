@@ -111,6 +111,39 @@ function main() {
     bar512p95 <= bar ? "PASS" : bar512p95 <= 8 ? "SHRINK-TO-256KiB" : "ESCALATE-TO-SAM";
   console.log(`PASS BAR: p95 ≤ ${bar}ms decode+extract at 512 KiB (worst case)`);
   console.log(`RESULT:   512 KiB worst-case p95 = ${bar512p95.toFixed(3)}ms  → ${verdict}`);
+
+  egressReport(buf.length);
+}
+
+/**
+ * DEEP-WINDOW EGRESS AMPLIFICATION (charter review finding #1; ARCHITECTURE invariant #11).
+ *
+ * CPU/memory are window-bounded (above). Bytes-fetched are NOT, because SEC ignores Range:
+ * reaching the window at byte offset N streams N + window from SEC and discards the prefix.
+ * This is arithmetic over the real fixture size (and the 15 MB worst-case 10-K), NOT a timed
+ * measurement — the binding deep-window number is deployed-Worker streaming time against the
+ * 8 s per-fetch timeout, which local dev cannot measure. It quantifies WHY the deep-paging
+ * cache-fill gate exists before get_filing_section is exposed on a large filer.
+ */
+function egressReport(fixtureBytes: number): void {
+  const win = 512 * KIB;
+  console.log("\ndeep-window egress amplification (SEC ignores Range → 200 fallback):");
+  for (const [label, docBytes] of [
+    [`fixture (${(fixtureBytes / KIB / KIB).toFixed(2)} MiB)`, fixtureBytes],
+    ["worst-case 10-K (15 MiB)", 15 * KIB * KIB],
+  ] as const) {
+    const pages = Math.ceil(docBytes / win);
+    // Naive re-stream: page k (0-indexed) streams (k+1)*win bytes ⇒ sum = win*P*(P+1)/2.
+    const naive = (win * pages * (pages + 1)) / 2;
+    // Deep-paging cache-fill: one O(docBytes) pass fills every window; later pages are hits.
+    const cacheFill = docBytes;
+    console.log(
+      `  ${label.padEnd(28)} ${pages} pages  naive-repaging=${(naive / KIB / KIB).toFixed(0)} MiB  ` +
+        `cache-fill=${(cacheFill / KIB / KIB).toFixed(2)} MiB  (amplification ×${(naive / cacheFill).toFixed(1)})`,
+    );
+  }
+  console.log("  → GATE: expose on large filers only after the one-time cache-fill lands + its");
+  console.log("    deep-fill streaming time is measured under the 8 s per-fetch timeout.");
 }
 
 main();

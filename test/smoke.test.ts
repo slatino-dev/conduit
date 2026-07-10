@@ -17,7 +17,8 @@ describe("conduit worker boot", () => {
   });
 
   it("returns 404 for an unmounted route", async () => {
-    const res = await app.request("/mcp");
+    // /mcp and /api are now mounted; probe a path that is genuinely unrouted.
+    const res = await app.request("/no-such-route");
     expect(res.status).toBe(404);
   });
 });

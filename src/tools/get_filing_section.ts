@@ -7,10 +7,12 @@ import {
   MAX_SECTION,
   WINDOW_BYTES,
 } from "../edgar/config";
-import { EdgarClient } from "../edgar/client";
 import { FilingNotFound, PayloadTooLarge, QueryInvalid, SectionNotFound } from "../edgar/errors";
+import { padCik10 } from "../edgar/cik";
 import { extractSection } from "../extraction/section";
 import { paramsHash } from "../util/ids";
+import { decodeSignedCursor, encodeSignedCursor } from "../util/cursor";
+import type { ToolContext } from "./context";
 
 /**
  * Tool: get_filing_section — fetch one bounded section of a filing as markdown with a
@@ -20,16 +22,23 @@ import { paramsHash } from "../util/ids";
  * vitest-pool-workers and a dev-only Hono route now; it mounts under /mcp only after the
  * invariant-#6 connector spike + [SECURITY/Opus] posture. Read-only, idempotent, keyless.
  *
- * KNOWN SLICE LIMITATION (documented, deferred): the folder CIK is derived from the
- * accession prefix. That is the FILER's CIK — correct for self-filers (Apple:
- * 0000320193-… → 320193 ✓) but NOT for agent-filed companies (Microsoft's 10-K is
- * 0000950170-… while its archive lives under company CIK 789019), which therefore 404 →
- * FilingNotFound here. Full CIK resolution arrives with list_filings/resolve_company in
- * a later slice (confirmed live 2026-07-08).
+ * ARCHIVE FOLDER CIK: SEC stores a filing under the SUBJECT company's CIK, which equals
+ * the accession-number prefix only for self-filers (Apple: 0000320193-… → 320193 ✓). For
+ * agent-filed companies the prefix is the FILER/agent CIK, not the folder (Microsoft's 10-K
+ * is 0000950170-… while its archive lives under company CIK 789019) — deriving the folder
+ * from the prefix there 404s. The caller therefore supplies the authoritative `cik`, which
+ * list_filings and search_filings already surface on every result (their citation URL is
+ * built from the resolved company CIK). When `cik` is omitted the tool falls back to the
+ * accession-prefix derivation, which remains correct for self-filers. The resolved folder
+ * CIK rides the continuation cursor so paged calls need not re-supply it.
  */
 
 export const getFilingSectionInput = z.object({
   accession_no: z.string().regex(ACCESSION_RE, "accession must match \\d{10}-\\d{2}-\\d{6}"),
+  // Authoritative archive-folder CIK (as surfaced by list_filings/search_filings). Charset-
+  // gated (invariant #2) before it can reach a /Archives path; optional so self-filer callers
+  // may still pass only an accession. See the ARCHIVE FOLDER CIK note above.
+  cik: z.string().regex(CIK_RE, "cik must be 1–10 digits").optional(),
   document: z.string().regex(DOC_NAME_RE).optional(),
   section: z.string().min(1).max(64).optional(),
   max_chars: z.number().int().positive().max(MAX_SECTION).default(DEFAULT_SECTION),
@@ -49,31 +58,41 @@ export interface GetFilingSectionOutput {
   cache_hit: boolean;
 }
 
-/** Opaque continuation cursor: carries the resolved document so warm pages skip index.json. */
+/**
+ * Opaque continuation cursor: carries the resolved document so warm pages skip index.json,
+ * and the resolved archive-folder CIK so paged calls stay under the correct folder without
+ * the caller re-supplying `cik`. `folder_cik` is optional for backward compatibility — a
+ * cursor minted without it (self-filer path) falls back to accession-prefix derivation.
+ */
 interface CursorState {
   byte_offset: number;
   window_bytes: number;
   document: string;
+  folder_cik?: number;
 }
 
-function encodeCursor(s: CursorState): string {
-  return btoa(JSON.stringify(s));
+const cursorShape = z.object({
+  byte_offset: z.number().int().nonnegative(),
+  window_bytes: z.number().int().positive().max(WINDOW_BYTES),
+  document: z.string().regex(DOC_NAME_RE),
+  folder_cik: z.number().int().nonnegative().optional(),
+});
+
+/**
+ * Continuation cursors are HMAC-signed (shared {@link encodeSignedCursor}). This is an
+ * INTEGRITY boundary: `byte_offset` is only ever a value the server itself minted (offset
+ * + windowBytes, emitted only while the real document has more bytes). Without the
+ * signature a crafted cursor carrying a huge `byte_offset` would make the client
+ * stream-and-discard the whole document (one full-doc SEC download per request) — a
+ * per-request amplification against the shared 10 req/s budget. A forged/mutated cursor
+ * fails verification and is rejected as QueryInvalid BEFORE any fetch. `encodeCursor` is
+ * kept as this tool's named wrapper (its signature is part of the test surface).
+ */
+export function encodeCursor(secret: string, s: CursorState): Promise<string> {
+  return encodeSignedCursor(secret, s);
 }
-function decodeCursor(raw: string): CursorState {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(atob(raw));
-  } catch {
-    throw new QueryInvalid("cursor is not decodable");
-  }
-  const shape = z.object({
-    byte_offset: z.number().int().nonnegative(),
-    window_bytes: z.number().int().positive().max(WINDOW_BYTES),
-    document: z.string().regex(DOC_NAME_RE),
-  });
-  const r = shape.safeParse(parsed);
-  if (!r.success) throw new QueryInvalid("cursor payload is invalid");
-  return r.data;
+function decodeCursor(secret: string, raw: string): Promise<CursorState> {
+  return decodeSignedCursor(secret, raw, cursorShape);
 }
 
 const CIK_FROM_ACCESSION = (accession: string): number => {
@@ -86,12 +105,19 @@ const CIK_FROM_ACCESSION = (accession: string): number => {
 };
 const accNoDash = (accession: string): string => accession.replace(/-/g, "");
 
-function archivesDocUrl(accession: string, document: string): URL {
-  const cik = CIK_FROM_ACCESSION(accession);
+/**
+ * Resolve the archive-folder CIK: an explicit caller-supplied `cik` is authoritative
+ * (charset-gated via {@link padCik10} before it can reach a path); otherwise derive it from
+ * the accession prefix (correct for self-filers). Returned unpadded, as SEC /Archives paths use.
+ */
+function resolveFolderCik(accession: string, cik: string | undefined): number {
+  return cik !== undefined ? Number(padCik10(cik)) : CIK_FROM_ACCESSION(accession);
+}
+
+function archivesDocUrl(cik: number, accession: string, document: string): URL {
   return new URL(`https://www.sec.gov/Archives/edgar/data/${cik}/${accNoDash(accession)}/${document}`);
 }
-function indexJsonUrl(accession: string): URL {
-  const cik = CIK_FROM_ACCESSION(accession);
+function indexJsonUrl(cik: number, accession: string): URL {
   return new URL(`https://www.sec.gov/Archives/edgar/data/${cik}/${accNoDash(accession)}/index.json`);
 }
 
@@ -121,16 +147,7 @@ export function pickPrimaryDocument(indexJson: unknown): string {
   return items[0]!.name;
 }
 
-export interface ToolContext {
-  client: EdgarClient;
-  db: D1Database;
-  now?: () => number;
-  /**
-   * Non-reversible caller hash for the audit row (invariant #3; [SECURITY/Opus] client
-   * identification). Null when unresolved (e.g. direct unit-test calls). Never a raw id.
-   */
-  clientHash?: string | null;
-}
+export type { ToolContext };
 
 /**
  * Run the tool. Throws typed {@link import("../edgar/errors").ConduitError}s; the caller
@@ -148,23 +165,30 @@ export async function getFilingSection(
   let offset = 0;
   let windowBytes = WINDOW_BYTES;
   let document = input.document;
+  // Folder CIK: explicit `cik` (or, on a paged call, the one the cursor carried) is
+  // authoritative; else derive from the accession prefix. Resolved before any fetch so both
+  // index.json and the document window are read from the same archive folder.
+  let folderCik = resolveFolderCik(input.accession_no, input.cik);
   let indexUpstream = 0;
 
   if (input.cursor) {
-    const cur = decodeCursor(input.cursor);
+    const cur = await decodeCursor(ctx.cursorSecret, input.cursor);
     offset = cur.byte_offset;
     windowBytes = cur.window_bytes;
     document = cur.document; // resolved on the first page — warm pages skip index.json
+    // Stay under the same folder. The cursor is HMAC-signed (server-minted), but re-run the
+    // CIK charset gate uniformly (invariant #2) before it reaches a path segment.
+    if (cur.folder_cik !== undefined) folderCik = Number(padCik10(cur.folder_cik));
   }
 
   // Resolve the primary document if the caller did not name one (first page only).
   if (!document) {
-    const idx = await ctx.client.fetchIndexJson(indexJsonUrl(input.accession_no));
+    const idx = await ctx.client.fetchIndexJson(indexJsonUrl(folderCik, input.accession_no));
     document = pickPrimaryDocument(idx.json);
     indexUpstream = idx.upstreamCount;
   }
 
-  const docUrl = archivesDocUrl(input.accession_no, document);
+  const docUrl = archivesDocUrl(folderCik, input.accession_no, document);
   const win = await ctx.client.fetchWindow(docUrl, offset, windowBytes);
 
   const text = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(win.bytes);
@@ -177,7 +201,12 @@ export async function getFilingSection(
   // More content? A full window means we likely didn't reach the end.
   const hasMore = win.bytes.length === windowBytes && (total === null || endByte + 1 < total);
   const nextCursor = hasMore
-    ? encodeCursor({ byte_offset: offset + windowBytes, window_bytes: windowBytes, document })
+    ? await encodeCursor(ctx.cursorSecret, {
+        byte_offset: offset + windowBytes,
+        window_bytes: windowBytes,
+        document,
+        folder_cik: folderCik,
+      })
     : null;
 
   if (input.section && extracted.sectionMissing) {
@@ -223,6 +252,7 @@ export async function auditParamsHash(rawInput: unknown): Promise<string> {
   const base = p.success
     ? {
         accession_no: p.data.accession_no,
+        cik: p.data.cik ?? null,
         document: p.data.document ?? null,
         section: p.data.section ?? null,
         max_chars: p.data.max_chars,

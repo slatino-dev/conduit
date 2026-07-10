@@ -1,8 +1,14 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { EdgarClient } from "./edgar/client";
 import { durableObjectBudget } from "./edgar/budget";
 import { ConduitError } from "./edgar/errors";
-import { runGetFilingSection } from "./tools/runner";
+import {
+  runGetFilingSection,
+  runListFilings,
+  runResolveCompany,
+  runSearchFilings,
+} from "./tools/runner";
 import {
   clientIdentify,
   corsBaseline,
@@ -13,6 +19,8 @@ import {
   type AppEnv,
 } from "./security/middleware";
 import { internalErrorResponse, problemResponse } from "./security/problem";
+import { resolveHashSalt } from "./security/config";
+import { handleMcpRequest } from "./mcp/server";
 
 /**
  * Conduit — remote MCP server over SEC EDGAR (Cloudflare Worker, Hono).
@@ -48,6 +56,19 @@ app.get("/healthz", (c) =>
   }),
 );
 
+// ─── /mcp surface — STATELESS streamable-HTTP (invariant #6), [SECURITY/Opus] stack ──
+// The same inbound chain that wraps /api wraps /mcp: CORS baseline → body cap → per-IP
+// abuse control → client identification, then the MCP transport handles the JSON-RPC
+// request. Per-tools/call audit rows are written inside the tool runner (Phase 1 tools).
+// Site-wide security headers already apply via the app-level middleware above.
+const mcp = new Hono<AppEnv>();
+mcp.use("*", corsBaseline);
+mcp.use("*", inboundBodyLimit);
+mcp.use("*", inboundRateLimit);
+mcp.use("*", clientIdentify);
+mcp.all("*", (c) => handleMcpRequest(c.req.raw, { env: c.env, clientHash: c.get("clientHash") }));
+app.route("/mcp", mcp);
+
 // ─── /api surface — [SECURITY/Opus] inbound stack, in order ─────────────────────────
 // devFlagGate is scoped to /dev/* and registered FIRST so a flag-off dev request 404s
 // before it can consume a rate-limit slot. cors → body cap → abuse control → client id
@@ -59,16 +80,48 @@ api.use("*", inboundBodyLimit);
 api.use("*", inboundRateLimit);
 api.use("*", clientIdentify);
 
-// DEV-ONLY tool route (get_filing_section). Behind DEV_TOOL_ROUTES (from .dev.vars only);
-// carries the full inbound stack above; the global fair-access budget is the real DO.
-api.post("/dev/tools/get_filing_section", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
+/**
+ * Build the transport-agnostic tool context for a dev request. The EDGAR client is wired
+ * with the REAL global fair-access budget DO and the Cache API (+ KV via fromEnv). The
+ * cursorSecret reuses the same HASH_SALT the clientIdentify middleware already validated
+ * (fail-closed) so a caller cannot forge a continuation cursor.
+ */
+function toolContext(c: Context<AppEnv>) {
   const client = EdgarClient.fromEnv(c.env, durableObjectBudget(c.env.COORDINATOR), caches.default);
-  const result = await runGetFilingSection(body, {
+  return {
     client,
     db: c.env.DB,
     clientHash: c.get("clientHash"),
-  });
+    cursorSecret: resolveHashSalt(c.env),
+  };
+}
+
+// DEV-ONLY tool routes. Behind DEV_TOOL_ROUTES (from .dev.vars only); each carries the full
+// inbound stack above; the global fair-access budget is the real coordinator DO.
+api.post("/dev/tools/get_filing_section", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const result = await runGetFilingSection(body, toolContext(c));
+  if (result.ok) return c.json(result.output, 200);
+  return problemResponse(c, result.error);
+});
+
+api.post("/dev/tools/resolve_company", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const result = await runResolveCompany(body, toolContext(c));
+  if (result.ok) return c.json(result.output, 200);
+  return problemResponse(c, result.error);
+});
+
+api.post("/dev/tools/list_filings", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const result = await runListFilings(body, toolContext(c));
+  if (result.ok) return c.json(result.output, 200);
+  return problemResponse(c, result.error);
+});
+
+api.post("/dev/tools/search_filings", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const result = await runSearchFilings(body, toolContext(c));
   if (result.ok) return c.json(result.output, 200);
   return problemResponse(c, result.error);
 });

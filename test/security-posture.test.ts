@@ -1,9 +1,19 @@
-import { describe, it, expect } from "vitest";
-import { env } from "cloudflare:test";
+import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { env, fetchMock } from "cloudflare:test";
 import { drizzle } from "drizzle-orm/d1";
 import app from "../src/index";
 import { auditLog } from "../src/db/schema";
 import { callerBucket, clientHash } from "../src/security/client-id";
+
+// SEC is mocked so this suite never touches the network. Most tests here use invalid
+// inputs that trip a control BEFORE any fetch (so they register no interceptor); only the
+// audited-outcome test below registers one, which it then consumes.
+const SEC = "https://www.sec.gov";
+beforeAll(() => {
+  fetchMock.activate();
+  fetchMock.disableNetConnect();
+});
+afterEach(() => fetchMock.assertNoPendingInterceptors());
 
 /**
  * [SECURITY/Opus] — v0.5 inbound posture, exercised end-to-end through the Worker in the
@@ -110,15 +120,31 @@ describe("CORS baseline (keyless API not opened to browser origins)", () => {
   });
 });
 
-describe("client identification → audit (non-PII, keyed HMAC)", () => {
-  it("writes a non-reversible client_hash (not the raw IP) to the audit row", async () => {
-    const ip = "198.51.100.77";
-    const res = await post(ip, { accession_no: "bogus" }); // 422, but still audited
+describe("audit ledger hardening (D1-write-DoS)", () => {
+  it("does NOT audit a pre-fetch validation failure (cheap invalid input writes 0 rows)", async () => {
+    const res = await post("198.51.100.66", { accession_no: "bogus" }); // 422, pre-fetch
     expect(res.status).toBe(422);
+    const rows = await drizzle(env.DB).select().from(auditLog);
+    expect(rows.length).toBe(0); // isolated D1 per test — invalid traffic cannot spam the ledger
+  });
+
+  it("writes a non-reversible client_hash (not the raw IP) on an audited outcome", async () => {
+    // A VALID accession that 404s upstream → FilingNotFound: past validation, did real
+    // upstream work, so it IS audited. Proves the keyed HMAC client_hash reaches the row.
+    const ip = "198.51.100.77";
+    const accNoDash = "000032019325000201";
+    fetchMock
+      .get(SEC)
+      .intercept({ path: `/Archives/edgar/data/320193/${accNoDash}/index.json`, method: "GET" })
+      .reply(404, "");
+
+    const res = await post(ip, { accession_no: "0000320193-25-000201" });
+    expect(res.status).toBe(404); // FilingNotFound
 
     const rows = await drizzle(env.DB).select().from(auditLog);
     expect(rows.length).toBe(1); // isolated D1 per test
     const row = rows[0]!;
+    expect(row.outcome).toBe("FilingNotFound");
     const expected = await clientHash(env.HASH_SALT!, callerBucket(ip));
     expect(row.clientHash).toBe(expected);
     expect(row.clientHash).toMatch(/^[0-9a-f]{64}$/); // sha256 hex

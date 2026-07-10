@@ -3,24 +3,22 @@ main = "src/index.ts"
 compatibility_date = "2024-11-06"
 compatibility_flags = ["nodejs_compat"]
 
-# ─── DEPLOY GUARD (scaffold item 1) ────────────────────────────────────────────
-# workers_dev = false AND no [[routes]] / no custom domain: a bare `wrangler deploy`
-# has NO publish target and therefore cannot publish /healthz (or any future tool
-# route) to a workers.dev URL with zero security posture. Deploy stays physically
-# blocked until the [SECURITY/Opus] v0.5 security posture lands. See README + the
-# ARCHITECTURE.md runbook ("npm run deploy — CI-only on main; local deploy blocked").
+# ─── PUBLISH TARGET (deploy guard 2 lifted 2026-07-09, post-ratification) ───────
+# The v0.5 security posture was ratified by Sam 2026-07-09 (docs/POSTURE-RATIFICATION.md).
+# Publish target is the custom domain below; workers.dev stays OFF so the ONLY public
+# address is the intended one. The [SECURITY/Opus] inbound stack (headers, CORS baseline,
+# body cap, per-IP abuse control, client-id) wraps /mcp and /api on this surface.
 workers_dev = false
-# (No [[routes]] block and no route/custom-domain keys by design — do not add one
-#  until the security posture session removes these guards in its own commits.)
+
+[[routes]]
+pattern = "conduit.samlatino.dev"
+custom_domain = true
 
 [observability]
 enabled = true
 
 # ─── Static assets (Design Loop token sheet + future playground) ────────────────
-# Serving a static directory does NOT create a publish target: `workers_dev = false`
-# and the absence of [[routes]]/custom-domain above still mean `wrangler deploy` has
-# nowhere to publish. This block only enables local `wrangler dev` to serve the token
-# sheet at `/` (proof that the Signal Path tokens resolve). Deploy stays blocked.
+# Serves the token sheet at `/` under both `wrangler dev` and the deployed custom domain.
 [assets]
 directory = "./public"
 
@@ -28,23 +26,20 @@ directory = "./public"
 [[d1_databases]]
 binding = "DB"
 database_name = "conduit"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "7d8aa11f-b5c3-42ad-8d81-bab4aa2e51ea"
 migrations_dir = "migrations"
 
 # Small hot JSON cache (submissions, ticker map, FTS pages) — under the 1,000-writes/day
 # KV cap per ARCHITECTURE. Immutable filing documents use the free Cache API, not KV.
 [[kv_namespaces]]
 binding = "CACHE_KV"
-id = "0000000000000000000000000000dead"
+id = "827908a25b99445ab029c85dcee565aa"
 
 # ─── Durable Object: coordinator — [SECURITY/Opus] v0.5 posture ────────────────────
 # The single DO that serializes the global ≤10 req/s SEC fair-access budget
 # (invariant #1) AND hosts per-caller inbound abuse counters (per-IP /64). Its
 # high-churn counter writes are DO state, deliberately OFF the KV write budget.
 # SQLite-backed class (free-plan requirement — KV-backed DOs are paid).
-# NOTE: adding this binding does NOT create a publish target — workers_dev=false and the
-# absence of [[routes]]/custom-domain above still block `wrangler deploy`. Guards stay up
-# until Sam ratifies the posture (README + docs/security-posture.md).
 [[durable_objects.bindings]]
 name = "COORDINATOR"
 class_name = "ConduitCoordinator"

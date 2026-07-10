@@ -11,6 +11,7 @@
 /** Stable machine codes — the contract clients key on, independent of HTTP status. */
 export type ConduitErrorCode =
   | "QueryInvalid"
+  | "EntityNotFound"
   | "FilingNotFound"
   | "SectionNotFound"
   | "UpstreamUnavailable"
@@ -51,6 +52,12 @@ export abstract class ConduitError extends Error {
 export class QueryInvalid extends ConduitError {
   readonly code = "QueryInvalid" as const;
   readonly httpStatus = 422;
+}
+
+/** No EDGAR entity matched the ticker/name/CIK (submissions or ticker map returned nothing). */
+export class EntityNotFound extends ConduitError {
+  readonly code = "EntityNotFound" as const;
+  readonly httpStatus = 404;
 }
 
 /** Accession folder or named document returned 404 upstream. */

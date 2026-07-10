@@ -8,11 +8,16 @@ import { z } from "zod";
  * edgar/client.ts) must derive its `User-Agent` from `resolveUaContact()` so the
  * fair-access identity has exactly one source of truth.
  *
- * [FLAGGED FOR SAM — RATIFY BEFORE ANY NON-LOCAL TRAFFIC]
- * The DEFAULT contact identity below is PROPOSED, not ratified. SEC's fair-access
- * policy (sec.gov/os/webmaster-faq) requires a declared User-Agent carrying real
- * contact info; an undeclared tool gets a 403. The contact string is intentionally
- * env-configurable (EDGAR_UA_CONTACT) so it is never hardcoded outside this module.
+ * [RATIFIED BY SAM 2026-07-09 — contact identity approved as proposed]
+ * The DEFAULT contact identity below was ratified by Sam on 2026-07-09 exactly as
+ * proposed. SEC's fair-access policy (sec.gov/os/webmaster-faq) requires a declared
+ * User-Agent carrying real contact info; an undeclared tool gets a 403. The contact
+ * string stays env-configurable (EDGAR_UA_CONTACT) so it is never hardcoded outside
+ * this module, and a deployment may still override it without a code change.
+ *
+ * NOTE: this ratification covers ONLY the UA contact string. It does NOT ratify the
+ * v0.5 security posture, which gates deploy separately (README "No deploy yet",
+ * docs/security-posture.md) and remains unratified.
  */
 export const DEFAULT_UA_CONTACT =
   "Conduit/0.1 (+https://conduit.samlatino.dev) latinosammy22@gmail.com";
@@ -110,6 +115,20 @@ export const WINDOW_BYTES = 512 * 1024;
 
 /** [FLAGGED DEFAULT] Per outbound fetch timeout (invariant #7). */
 export const UPSTREAM_TIMEOUT_MS = 8_000;
+
+// ─── Hot-JSON KV cache TTLs (ARCHITECTURE data model — per-family TTLs) ──────────────
+// Immutable filing documents use the free Cache API; only SMALL hot JSON uses KV, under
+// the 1,000-writes/day budget (write-on-miss, degrade on write failure). TTLs are per
+// family: submissions/FTS are short because EDGAR updates them <1s behind; the ticker map
+// is refreshed nightly by cron in steady state, so a day-long read-through TTL is safe.
+export const KV_TTL_SECONDS = Object.freeze({
+  /** SEC ticker→CIK mapping file (`sub:`-adjacent, but its own key). */
+  tickerMap: 24 * 60 * 60,
+  /** `/submissions` — short: EDGAR updates it within ~1s of a new filing. */
+  submissions: 60,
+  /** efts full-text search pages — short (result sets shift as new filings land). */
+  fts: 60,
+} as const);
 
 /** Bounded backoff on retryable upstream status (429/503). attempt caps + jitter. */
 export const BACKOFF = Object.freeze({ maxAttempts: 3, baseMs: 200, maxMs: 1_500 } as const);

@@ -8,5 +8,6 @@ declare module "cloudflare:test" {
     TEST_MIGRATIONS: D1Migration[];
     WRANGLER_TOML_TEXT: string;
     AAPL_10K_FIXTURE: string;
+    AAPL_10K_HEAD_FIXTURE: string;
   }
 }
