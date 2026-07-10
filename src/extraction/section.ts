@@ -65,6 +65,29 @@ function markTocEntries(matches: { idx: number; label: string }[]): boolean[] {
   return toc;
 }
 
+/**
+ * Leading item reference in a caller-supplied section label: an optional "item" prefix
+ * followed by the item number ("1", "1A", "7A"). Anchored at the start so trailing section
+ * title text ("Item 1A. Risk Factors") and a bare number ("1A") both reduce to the number.
+ */
+const ITEM_LABEL_RE = /^\s*(?:item\s+)?(\d{1,2}[a-z]?)\b/i;
+
+/**
+ * Normalize a caller's `section` label to the canonical `item N[a-z]?` form used to match
+ * extracted headings: case-insensitive, whitespace-collapsed, with any trailing section
+ * title or punctuation dropped — so "Item 1A. Risk Factors", "ITEM 1A", and bare "1A" all
+ * become "item 1a". A label that does not lead with an item reference (e.g. "cover",
+ * "Risk Factors", or junk) is returned cleaned-but-unchanged so it simply fails to match a
+ * heading — normalization never coerces a non-item string onto a real section. The output
+ * is only ever compared for string equality against extracted heading labels; it is never
+ * interpolated into a URL path or a constructed regex, so there is no injection surface.
+ */
+export function canonicalizeSectionLabel(section: string): string {
+  const cleaned = section.trim().toLowerCase().replace(/\s+/g, " ");
+  const m = ITEM_LABEL_RE.exec(cleaned);
+  return m ? `item ${m[1]!.toLowerCase()}` : cleaned;
+}
+
 const ENTITIES: Record<string, string> = {
   amp: "&",
   lt: "<",
@@ -198,7 +221,7 @@ export function extractSection(
   }
 
   const md = htmlWindowToMarkdown(html); // full window scan — worst case
-  const wanted = section.trim().toLowerCase().replace(/\s+/g, " ");
+  const wanted = canonicalizeSectionLabel(section);
 
   ITEM_HEADING_RE.lastIndex = 0;
   let start = -1;

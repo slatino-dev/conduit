@@ -64,6 +64,33 @@ describe("extractSection", () => {
     expect(r.markdown).not.toContain("bus text");
   });
 
+  it("accepts natural section-label aliases equivalently to the canonical label", () => {
+    const html = `
+      <h2>Item 1. Business</h2><p>bus text</p>
+      <h2>Item 1A. Risk Factors</h2><p>the risks are these</p><p>and more risk</p>
+      <h2>Item 1B. Unresolved</h2><p>next section</p>`;
+    // Every one of these is a natural way a model or user names Item 1A; all must resolve to
+    // the same section as the canonical short label — the live eval failed because only the
+    // exact "Item 1A" was accepted (S02 passed "Item 1A. Risk Factors" and got SectionNotFound).
+    for (const label of ["Item 1A", "item 1a", "Item 1A. Risk Factors", "ITEM 1A", " 1A "]) {
+      const r = extractSection(html, { maxChars: 10000, section: label });
+      expect(r.sectionMissing, `label=${JSON.stringify(label)}`).toBe(false);
+      expect(r.sectionLabel?.toLowerCase(), `label=${JSON.stringify(label)}`).toBe("item 1a");
+      expect(r.markdown, `label=${JSON.stringify(label)}`).toContain("the risks are these");
+      expect(r.markdown).not.toContain("next section");
+    }
+  });
+
+  it("does not coerce a non-item label into a section (garbage stays unmatched)", () => {
+    const html = `<h2>Item 1A. Risk Factors</h2><p>the risks are these</p><h2>Item 1B. x</h2><p>n</p>`;
+    // A label that does not lead with an item reference must not normalize onto a real
+    // section — it simply fails to match (no injection path, no wrong-section content).
+    for (const junk of ["definitely not a section", "'; DROP TABLE filings;--", "Risk Factors"]) {
+      const r = extractSection(html, { maxChars: 10000, section: junk });
+      expect(r.sectionMissing, `junk=${JSON.stringify(junk)}`).toBe(true);
+    }
+  });
+
   it("flags a section missing from the window", () => {
     const html = "<h2>Item 1. Business</h2><p>only business here</p>";
     const r = extractSection(html, { maxChars: 10000, section: "Item 7A" });
