@@ -219,6 +219,7 @@ async function runScenario(sc: Scenario): Promise<ScenarioResult> {
     const section = await callTool("get_filing_section", {
       accession_no: latest.accession_no,
       section: script.section,
+      cik, // authoritative folder CIK from resolve_company — the real resolve->list->get_section flow
     });
     await sleep(MCP_PACE_MS);
     if (section.ok) {
