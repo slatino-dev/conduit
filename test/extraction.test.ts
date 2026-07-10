@@ -321,6 +321,48 @@ describe("extractSection TOC discrimination", () => {
     expect(rMid.sectionMissing).toBe(true);
   });
 
+  it("shape 10 — a section paged with (continued) running headers returns head-to-tail", () => {
+    // Round-5 regression: large-cap Risk Factors is paged across pages with "Item 1A. Risk
+    // Factors (continued)" running headers ((continued) is stripped by the normalizer, so
+    // every header shares the label). Selecting the LAST occurrence returned only the final
+    // tail fragment. The whole section — first paragraph through the tail — must come back.
+    const head = "RISK_PARA_ONE the most important risk is disclosed first ".repeat(40);
+    const html = `
+      <div>Item 1A. Risk Factors ........ 5</div>
+      <div>Item 1B. Comments ........... 17</div>
+      <p>front matter here that is not a heading indeed</p>
+      <h2>Item 1A. Risk Factors</h2><p>${head}</p>
+      <h2>Item 1A. Risk Factors (continued)</h2><p>RISK_PARA_TWO second page continuation text</p>
+      <h2>Item 1A. Risk Factors (continued)</h2><p>RISK_PARA_THREE third page tail text</p>
+      <h2>Item 1B. Unresolved Staff Comments</h2><p>none</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1A" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown.indexOf("RISK_PARA_ONE")).toBeGreaterThanOrEqual(0);
+    // Head appears before the continuation pages, and all pages are present.
+    expect(r.markdown).toContain("RISK_PARA_TWO");
+    expect(r.markdown).toContain("RISK_PARA_THREE");
+    expect(r.markdown.indexOf("RISK_PARA_ONE")).toBeLessThan(r.markdown.indexOf("RISK_PARA_THREE"));
+    expect(r.markdown).not.toContain("front matter here"); // not the pre-section front matter
+    expect(r.markdown).not.toContain("none"); // bounded before the real Item 1B
+  });
+
+  it("shape 11 — a body cross-reference beginning with the item label does not hide the section", () => {
+    // The real Item 1A body contains a line-start "Item 1A above should be read together…"
+    // cross-reference, which the heading regex matches as a spurious later duplicate. Selecting
+    // the last occurrence made that reference (a title-only line) the pick → false not-found.
+    const head = "REAL_RISK_BODY_HEAD important content ".repeat(20);
+    const html = `
+      <div>Item 1A. Risk Factors ..... 5</div>
+      <p>front matter not a heading</p>
+      <h2>Item 1A. Risk Factors</h2>
+      <p>${head}</p>
+      <p>Item 1A above should be read together with our forward-looking statements.</p>
+      <h2>Item 1B. x</h2><p>n</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1A" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown).toContain("REAL_RISK_BODY_HEAD");
+  });
+
   it("a two-column table TOC does not become the body", () => {
     const html = `
       <table>

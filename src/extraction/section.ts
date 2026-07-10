@@ -34,17 +34,22 @@ const ITEM_HEADING_RE = /(?:^|\n)[ \t]*#{0,6}[ \t]*(item\s+\d{1,2}[a-z]?)\b/gi;
  * No purely LOCAL shape gate can split a TOC row from a real heading: a modern iXBRL TOC is
  * linked titles with no page column, so after stripping the row is exactly "Item 1A. Risk
  * Factors" — byte-identical to the real heading. The surviving signal is ORDER: the TOC lists
- * the label BEFORE the real heading, so the real occurrence is the LAST match of the label.
+ * the label BEFORE the real heading, so the real occurrence comes after any TOC copy.
  *
- * Selection is therefore the last match of the wanted label that clears the anchor floor and
- * is not demoted as a TOC copy (see the isTocCopy rule at the call site). Taking the last —
- * not the highest-scoring — match matters: the last-listed TOC entry absorbs the post-TOC
- * front matter as a spurious body and would out-SCORE a short real section (e.g. Item 15
- * Exhibits, "See exhibit index."), but it still precedes the real heading, so last-match
- * resolves it. Local shape detection (dot leaders, or a page number alone on the final line)
- * still hard-demotes a shape-y row to a zero body score. When nothing qualifies the section
- * is reported missing so the caller pages forward via the cursor — never a TOC row behind a
- * citation.
+ * Selection bounds the section to the LAST CONSECUTIVE SAME-LABEL RUN of the wanted label (see
+ * the run loop at the call site). A run is a maximal block of adjacent same-label matches, so:
+ *   - "Item 1A. Risk Factors (continued)" running headers paging a section across pages share
+ *     the label (the normalizer drops "(continued)") and MERGE into one run — the whole section
+ *     is returned head-to-tail, not just the last page (a naive last-occurrence pick truncated
+ *     to the tail fragment). Within the run the anchor is its first floor-clearing member, so a
+ *     leading title-only row or a trailing body cross-reference ("Item 1A above should be read
+ *     together…") never hijacks the bound.
+ *   - a TOC copy is a SEPARATE earlier run: it is either split off by the different-label TOC
+ *     rows that follow it, or — when it is the lone last TOC row that absorbed the post-TOC
+ *     front matter as a spurious body — demoted below the floor by the effective-score rule.
+ * Local shape detection (dot leaders, or a page number alone on the final line) still hard-
+ * demotes a shape-y row to a zero body score. When no run qualifies the section is reported
+ * missing so the caller pages forward via the cursor — never a TOC row behind a citation.
  *
  * Residual: a window containing a SINGLE lone item heading (a TOC entry whose real heading is
  * beyond the window, with no sibling TOC rows before it) is byte-identical to a lone real
@@ -264,41 +269,46 @@ export function extractSection(
     };
   });
 
-  // A match is a demoted TOC copy — its body is not this section's prose — when either:
-  //  (a) it is NOT the last occurrence of its label. The TOC lists the label before the real
-  //      heading, so any earlier duplicate is a TOC entry and the last occurrence is the body.
-  //  (b) it is the LONE occurrence of its label AND it tails a title-only run (the previous
-  //      heading scored 0 — another heading followed it immediately, i.e. a TOC row). That is
-  //      the last TOC entry, whose "body" is the post-TOC front matter it absorbed rather than
-  //      section prose, and whose real heading lies beyond this window.
-  // Neither can HIDE a real section: (a) only demotes when a later copy exists to anchor
-  // instead; (b) fires only on a lone heading sitting directly after a title-only TOC row —
-  // never on a heading that follows a real section's body (score > 0) or a duplicated label.
-  const isTocCopy = (k: number): boolean => {
-    const label = spans[k]!.norm;
-    let count = 0;
-    let lastIdx = -1;
-    for (let j = 0; j < spans.length; j++) {
-      if (spans[j]!.norm === label) {
-        count++;
-        lastIdx = j;
-      }
-    }
-    if (k !== lastIdx) return true; // an earlier duplicate — the real heading is the last one
-    if (count > 1) return false; // last of duplicates — this is the real heading
-    return k > 0 && spans[k - 1]!.score === 0; // lone entry tailing a title-only TOC run
+  // Occurrence counts per label — a lone occurrence is the only signal that can distinguish a
+  // beyond-window TOC row from a real section (see the effective-score rule below).
+  const labelCount = new Map<string, number>();
+  for (const s of spans) labelCount.set(s.norm, (labelCount.get(s.norm) ?? 0) + 1);
+
+  // Effective score demotes the last TOC row whose real heading is beyond the window: a LONE
+  // occurrence that tails a title-only run (its predecessor heading scored 0 — a TOC row sat
+  // directly before it) is a TOC entry whose "body" is absorbed front matter, not section
+  // prose. Duplicated labels are never demoted here (their real heading is in the window and is
+  // resolved by run selection), so continuation headers and cross-references are unaffected.
+  const effScore = (k: number): number => {
+    const s = spans[k]!;
+    if (labelCount.get(s.norm) === 1 && k > 0 && spans[k - 1]!.score === 0) return 0;
+    return s.score;
   };
 
-  // Select the LAST match of the wanted label that clears the anchor floor and is not a TOC
-  // copy: the real heading is the last qualifying occurrence, so this resolves a last-listed
-  // TOC entry that absorbed front matter (it loses to — or, beyond-window, is demoted below —
-  // the real body). When nothing qualifies, report missing so the caller pages via the cursor.
-  for (let k = 0; k < spans.length; k++) {
-    const s = spans[k]!;
-    if (s.norm !== wanted || s.score < MIN_ANCHOR_BODY || isTocCopy(k)) continue;
-    start = s.idx;
-    startLabel = s.label;
-    nextStart = s.spanEnd;
+  // Bound the section to the LAST CONSECUTIVE SAME-LABEL RUN of the wanted label. A run is a
+  // maximal block of adjacent same-label matches — any different-label heading breaks it — so
+  // "(continued)" running headers (the normalizer drops "(continued)") merge into one run and
+  // the whole multi-page section is returned head-to-tail, while a TOC copy (always separated
+  // from the real heading by other TOC rows, or demoted below the floor when it is the lone
+  // last row) forms an earlier, separate run. Within the chosen run the anchor is its FIRST
+  // member that clears the floor, so leading title-only rows and a trailing body cross-reference
+  // never hijack the bound. The LAST run with a qualifying member wins; none → missing.
+  for (let k = 0; k < spans.length; ) {
+    if (spans[k]!.norm !== wanted) {
+      k++;
+      continue;
+    }
+    let j = k;
+    while (j + 1 < spans.length && spans[j + 1]!.norm === wanted) j++;
+    for (let t = k; t <= j; t++) {
+      if (effScore(t) >= MIN_ANCHOR_BODY) {
+        start = spans[t]!.idx;
+        startLabel = spans[t]!.label;
+        nextStart = j + 1 < spans.length ? spans[j + 1]!.idx : md.length;
+        break;
+      }
+    }
+    k = j + 1;
   }
 
   if (start === -1) {
