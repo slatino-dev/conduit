@@ -148,6 +148,55 @@ describe("get_filing_section tool", () => {
     expect(res2.error.code).toBe("QueryInvalid");
   });
 
+  it("404s an agent-filed accession under accession-prefix derivation (no cik)", async () => {
+    // Microsoft's 10-K is agent-filed: accession prefix 0000950170 is the FILER's CIK, but
+    // the archive folder lives under the SUBJECT company CIK 789019. With no cik supplied the
+    // tool derives the folder from the prefix (950170) and 404s (documented baseline of the bug).
+    const accNoDash = "000095017025100236";
+    fetchMock.get(SEC).intercept({ path: `/Archives/edgar/data/950170/${accNoDash}/index.json`, method: "GET" }).reply(404, "");
+    const res = await runGetFilingSection({ accession_no: "0000950170-25-100236" }, ctx());
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.code).toBe("FilingNotFound");
+  });
+
+  it("resolves an agent-filed accession when the correct cik is supplied", async () => {
+    // The fix: an explicit cik (as list_filings/search_filings surface it) is authoritative
+    // for the archive folder, so the tool reaches the SUBJECT folder 789019, never the
+    // prefix-derived 950170. No 950170 interceptor is registered — a fetch there would throw.
+    const accession = "0000950170-25-100235";
+    const accNoDash = "000095017025100235";
+    const doc = "msft.htm";
+    fetchMock.get(SEC).intercept({ path: `/Archives/edgar/data/789019/${accNoDash}/index.json`, method: "GET" }).reply(200, indexFor(doc));
+    fetchMock.get(SEC).intercept({ path: `/Archives/edgar/data/789019/${accNoDash}/${doc}`, method: "GET" }).reply(200, DOC_HTML);
+
+    const res = await runGetFilingSection({ accession_no: accession, cik: "789019" }, ctx());
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.output.document).toBe(doc);
+    expect(res.output.citation.url).toBe(`${SEC}/Archives/edgar/data/789019/${accNoDash}/${doc}`);
+    expect(res.output.content_markdown).toContain("we make things");
+  });
+
+  it("carries the resolved cik through the continuation cursor (paged calls skip re-passing it)", async () => {
+    // Page 2 must stay under the SAME folder as page 1 without the caller re-supplying cik:
+    // the resolved folder cik rides the signed cursor. Body larger than one small window so a
+    // cursor is emitted; both windows are fetched from the 789019 folder only.
+    const accNoDash = "000095017025100237";
+    const doc = "msft.htm";
+    const win = 64;
+    const body = "P1".repeat(40) + "SECOND_WINDOW_MARKER" + "P2".repeat(200);
+    fetchMock.get(SEC).intercept({ path: `/Archives/edgar/data/789019/${accNoDash}/${doc}`, method: "GET" }).reply(200, body).times(2);
+
+    const page1Cursor = await encodeCursor(env.HASH_SALT!, { byte_offset: 0, window_bytes: win, document: doc, folder_cik: 789019 });
+    const first = await getFilingSection({ accession_no: "0000950170-25-100237", document: doc, cursor: page1Cursor }, ctx());
+    expect(first.output.cursor).not.toBeNull();
+    const second = await getFilingSection({ accession_no: "0000950170-25-100237", document: doc, cursor: first.output.cursor! }, ctx());
+    expect(second.output.window.start_byte).toBe(win);
+    expect(second.output.content_markdown).toContain("SECOND_WINDOW_MARKER");
+    expect(second.output.citation.url).toBe(`${SEC}/Archives/edgar/data/789019/${accNoDash}/${doc}`);
+  });
+
   it("maps an index 404 to FilingNotFound (audited as an error outcome)", async () => {
     const accNoDash = "000099999925000105";
     fetchMock.get(SEC).intercept({ path: `/Archives/edgar/data/999999/${accNoDash}/index.json`, method: "GET" }).reply(404, "");
