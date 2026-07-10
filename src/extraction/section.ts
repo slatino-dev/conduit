@@ -33,16 +33,24 @@ const ITEM_HEADING_RE = /(?:^|\n)[ \t]*#{0,6}[ \t]*(item\s+\d{1,2}[a-z]?)\b/gi;
  *
  * No purely LOCAL shape gate can split a TOC row from a real heading: a modern iXBRL TOC is
  * linked titles with no page column, so after stripping the row is exactly "Item 1A. Risk
- * Factors" — byte-identical to the real heading. The surviving signal is comparative: the
- * TOC lists the label BEFORE the real heading, and only the real occurrence carries a
- * substantive body between it and the next item heading. So among ALL matches of the wanted
- * label we score each by its between-heading body and take the best; the TOC row, whose
- * between-body is an empty title line (or a demoted page-number/dot-leader shape), always
- * loses to the real heading. Local shape detection (dot leaders, or a page number alone on
- * the final line) remains, but only as a HARD DEMOTION so a shape-y row cannot win — never
- * to hide a section. When the best score is still below the anchor floor (every match looks
- * title-only, e.g. only a TOC entry is in this window), the section is reported missing so
- * the caller pages forward via the cursor — never handed a TOC row behind a citation.
+ * Factors" — byte-identical to the real heading. The surviving signal is ORDER: the TOC lists
+ * the label BEFORE the real heading, so the real occurrence is the LAST match of the label.
+ *
+ * Selection is therefore the last match of the wanted label that clears the anchor floor and
+ * is not demoted as a TOC copy (see the isTocCopy rule at the call site). Taking the last —
+ * not the highest-scoring — match matters: the last-listed TOC entry absorbs the post-TOC
+ * front matter as a spurious body and would out-SCORE a short real section (e.g. Item 15
+ * Exhibits, "See exhibit index."), but it still precedes the real heading, so last-match
+ * resolves it. Local shape detection (dot leaders, or a page number alone on the final line)
+ * still hard-demotes a shape-y row to a zero body score. When nothing qualifies the section
+ * is reported missing so the caller pages forward via the cursor — never a TOC row behind a
+ * citation.
+ *
+ * Residual: a window containing a SINGLE lone item heading (a TOC entry whose real heading is
+ * beyond the window, with no sibling TOC rows before it) is byte-identical to a lone real
+ * heading reached by paging, so it is left anchoring rather than risk hiding a real paged
+ * section. This shape does not occur in real filings, whose windows carry a multi-row TOC
+ * plus front matter (handled) — see the tests.
  */
 /** Minimum body-prose length (chars after the heading's title line) for a confident anchor. */
 const MIN_ANCHOR_BODY = 3;
@@ -57,7 +65,9 @@ const PAGE_ON_OWN_LINE_RE = /\n[ \t]*\d{1,4}[ \t]*$/;
  * line, up to the next item heading. A real section (even a one-liner like "Not applicable.")
  * has body text on a following line; a TOC row is a single title line (score 0). A shape-y
  * row — dot leaders, or a page number alone on the final line — is hard-demoted to 0 so it
- * can never win the comparison even if its wrapped title inflates the raw length.
+ * stays below the anchor floor even if a wrapped title inflates its raw length. The score
+ * also marks a heading as "title-only" (0), which the isTocCopy rule uses to spot the tail of
+ * a table-of-contents run.
  */
 function bodyProseScore(between: string): number {
   const trimmed = between.trim();
@@ -230,30 +240,68 @@ export function extractSection(
   let nextStart = md.length;
   let m: RegExpExecArray | null;
   // `end` is the offset just past the matched label, so the between-heading span used for the
-  // TOC/anchor test excludes the "Item N" token itself (its title + body remain).
-  const matches: { idx: number; end: number; label: string }[] = [];
-  while ((m = ITEM_HEADING_RE.exec(md)) !== null) {
-    matches.push({ idx: m.index, end: m.index + m[0].length, label: m[1]!.trim() });
+  // TOC/anchor test excludes the "Item N" token itself (its title + body remain). `score` is
+  // the body-prose length; `norm` is the lowercased label for equality against `wanted`.
+  interface Span {
+    idx: number;
+    end: number;
+    label: string;
+    norm: string;
+    spanEnd: number;
+    score: number;
   }
-  // Among ALL matches of the wanted label, anchor on the one with the most substantive
-  // between-heading body (the real section always out-scores its TOC row, which precedes it).
-  // If even the best is below the anchor floor — only a TOC entry is in this window — report
-  // the section missing so the caller pages forward via the cursor, never a TOC row.
-  let bestScore = -1;
-  for (let k = 0; k < matches.length; k++) {
-    const mk = matches[k]!;
-    if (mk.label.toLowerCase().replace(/\s+/g, " ") !== wanted) continue;
-    const spanEnd = k + 1 < matches.length ? matches[k + 1]!.idx : md.length;
-    const score = bodyProseScore(md.slice(mk.end, spanEnd));
-    if (score > bestScore) {
-      bestScore = score;
-      start = mk.idx;
-      startLabel = mk.label;
-      nextStart = spanEnd;
+  const rawMatches: { idx: number; end: number; label: string }[] = [];
+  while ((m = ITEM_HEADING_RE.exec(md)) !== null) {
+    rawMatches.push({ idx: m.index, end: m.index + m[0].length, label: m[1]!.trim() });
+  }
+  const spans: Span[] = rawMatches.map((mk, k) => {
+    const spanEnd = k + 1 < rawMatches.length ? rawMatches[k + 1]!.idx : md.length;
+    return {
+      ...mk,
+      norm: mk.label.toLowerCase().replace(/\s+/g, " "),
+      spanEnd,
+      score: bodyProseScore(md.slice(mk.end, spanEnd)),
+    };
+  });
+
+  // A match is a demoted TOC copy — its body is not this section's prose — when either:
+  //  (a) it is NOT the last occurrence of its label. The TOC lists the label before the real
+  //      heading, so any earlier duplicate is a TOC entry and the last occurrence is the body.
+  //  (b) it is the LONE occurrence of its label AND it tails a title-only run (the previous
+  //      heading scored 0 — another heading followed it immediately, i.e. a TOC row). That is
+  //      the last TOC entry, whose "body" is the post-TOC front matter it absorbed rather than
+  //      section prose, and whose real heading lies beyond this window.
+  // Neither can HIDE a real section: (a) only demotes when a later copy exists to anchor
+  // instead; (b) fires only on a lone heading sitting directly after a title-only TOC row —
+  // never on a heading that follows a real section's body (score > 0) or a duplicated label.
+  const isTocCopy = (k: number): boolean => {
+    const label = spans[k]!.norm;
+    let count = 0;
+    let lastIdx = -1;
+    for (let j = 0; j < spans.length; j++) {
+      if (spans[j]!.norm === label) {
+        count++;
+        lastIdx = j;
+      }
     }
+    if (k !== lastIdx) return true; // an earlier duplicate — the real heading is the last one
+    if (count > 1) return false; // last of duplicates — this is the real heading
+    return k > 0 && spans[k - 1]!.score === 0; // lone entry tailing a title-only TOC run
+  };
+
+  // Select the LAST match of the wanted label that clears the anchor floor and is not a TOC
+  // copy: the real heading is the last qualifying occurrence, so this resolves a last-listed
+  // TOC entry that absorbed front matter (it loses to — or, beyond-window, is demoted below —
+  // the real body). When nothing qualifies, report missing so the caller pages via the cursor.
+  for (let k = 0; k < spans.length; k++) {
+    const s = spans[k]!;
+    if (s.norm !== wanted || s.score < MIN_ANCHOR_BODY || isTocCopy(k)) continue;
+    start = s.idx;
+    startLabel = s.label;
+    nextStart = s.spanEnd;
   }
 
-  if (start === -1 || bestScore < MIN_ANCHOR_BODY) {
+  if (start === -1) {
     return { markdown: "", sectionLabel: null, sectionMissing: true };
   }
   const body = md.slice(start, nextStart).trim().slice(0, maxChars);

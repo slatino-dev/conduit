@@ -284,6 +284,43 @@ describe("extractSection TOC discrimination", () => {
     expect(r11.markdown).toContain("incorporated by reference to the Proxy Statement");
   });
 
+  it("shape 8 — a last-listed TOC entry does not out-rank a SHORT real section", () => {
+    // Round-4 attack: the last row of a TOC absorbs the post-TOC front matter as its "body",
+    // which would out-SCORE a short real section. Item 3 is the last TOC row; its real section
+    // is a one-liner. Selection must take the LAST (real) match, not the highest-scoring one.
+    const html = `
+      <div><a href="#i1">Item 1. Business</a></div>
+      <div><a href="#i2">Item 2. Properties</a></div>
+      <div><a href="#i3">Item 3. Legal Proceedings</a></div>
+      <p>${"FORWARD_LOOKING_BOILERPLATE this report contains forward looking statements and results may differ materially ".repeat(6)}</p>
+      <h2>Item 1. Business</h2><p>${"real business ".repeat(30)}</p>
+      <h2>Item 2. Properties</h2><p>${"real properties ".repeat(30)}</p>
+      <h2>Item 3. Legal Proceedings.</h2><p>PROSE_LEGAL none pending.</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 3" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown).toContain("PROSE_LEGAL");
+    expect(r.markdown).not.toContain("FORWARD_LOOKING_BOILERPLATE"); // not the absorbed front matter
+  });
+
+  it("shape 9 — a last-listed TOC entry whose real section is beyond the window reports missing", () => {
+    // Same front-matter-absorbing last TOC row, but now the real sections are NOT in this
+    // window (they page in later). The lone TOC entry for the requested item must degrade to
+    // missing+cursor, never return the boilerplate it absorbed behind an authoritative citation.
+    const html = `
+      <div><a href="#i1">Item 1. Business</a></div>
+      <div><a href="#i2">Item 2. Properties</a></div>
+      <div><a href="#i3">Item 3. Legal Proceedings</a></div>
+      <div><a href="#i4">Item 4. Mine Safety</a></div>
+      <div><a href="#i5">Item 5. Market</a></div>
+      <div><a href="#i6">Item 6. Exhibits</a></div>
+      <p>${"FORWARD_LOOKING_BOILERPLATE this report contains forward looking statements and results may differ materially ".repeat(6)}</p>`;
+    const rLast = extractSection(html, { maxChars: 64 * 1024, section: "Item 6" }); // last TOC row
+    expect(rLast.sectionMissing).toBe(true);
+    expect(rLast.markdown).toBe("");
+    const rMid = extractSection(html, { maxChars: 64 * 1024, section: "Item 3" }); // middle TOC row
+    expect(rMid.sectionMissing).toBe(true);
+  });
+
   it("a two-column table TOC does not become the body", () => {
     const html = `
       <table>
