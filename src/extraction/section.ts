@@ -51,11 +51,25 @@ const ITEM_HEADING_RE = /(?:^|\n)[ \t]*#{0,6}[ \t]*(item\s+\d{1,2}[a-z]?)\b/gi;
  * demotes a shape-y row to a zero body score. When no run qualifies the section is reported
  * missing so the caller pages forward via the cursor — never a TOC row behind a citation.
  *
- * Residual: a window containing a SINGLE lone item heading (a TOC entry whose real heading is
- * beyond the window, with no sibling TOC rows before it) is byte-identical to a lone real
- * heading reached by paging, so it is left anchoring rather than risk hiding a real paged
- * section. This shape does not occur in real filings, whose windows carry a multi-row TOC
- * plus front matter (handled) — see the tests.
+ * Accepted residuals (documented; the roadmap fix is a style-aware stripper that emits a
+ * heading marker only for font-weight≥700 headings — real section heads are bold, TOC entries
+ * are normal-weight links — gated on the p95≤5ms/512KB extraction bench; see BUILD-PLAN Phase 2):
+ *   1. Same-label-later (WRONG CONTENT, narrow). A LINE-START "Item N …" reference inside a
+ *      LATER section — e.g. an exhibit-index or incorporation-by-reference row — forms a
+ *      separate later run that, being last, wins and returns that later section's text under
+ *      the wanted label. Inherited from the order premise (the real heading is normally the
+ *      last run). Narrow: requires the reference to begin a line (not a mid-line "see Item 7")
+ *      and to clear the body floor; most exposed are Item 1A / Item 7 referenced from Item 8
+ *      or Part III. Fails toward WRONG content, unlike the others.
+ *   2. Different-label truncation (SAFE, pre-existing). A LINE-START different-label reference
+ *      inside a body ("Item 7 of this report contains…") ends the run early, so the section
+ *      returns a correct head but a truncated tail. Safe direction — never another section's
+ *      prose, and the omitted tail pages in via the cursor.
+ *   3. Single lone TOC entry. A window containing ONE item heading (a TOC entry whose real
+ *      heading is beyond the window, with no sibling TOC rows before it) is byte-identical to
+ *      a lone real heading reached by paging, so it is left anchoring rather than risk hiding a
+ *      real paged section. Does not occur in real filings, whose windows carry a multi-row TOC
+ *      plus front matter (handled) — see the tests.
  */
 /** Minimum body-prose length (chars after the heading's title line) for a confident anchor. */
 const MIN_ANCHOR_BODY = 3;
