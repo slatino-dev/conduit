@@ -218,6 +218,72 @@ describe("extractSection TOC discrimination", () => {
     expect(r.markdown).toBe("");
   });
 
+  it("shape 5 — a hyperlink-only TOC (no dot leaders, no page column) does not become the body", () => {
+    // BLOCKER: modern iXBRL TOCs are linked titles with no page column. After stripping, the
+    // <a> tags vanish and the row is exactly "Item N. Title" — locally identical to a real
+    // heading. The comparative signal resolves it: the TOC label precedes the real heading,
+    // and only the real occurrence carries a substantive between-body.
+    const html = `
+      <table>
+      <tr><td><a href="#i1">Item 1. Business</a></td></tr>
+      <tr><td><a href="#i1a">Item 1A. Risk Factors</a></td></tr>
+      <tr><td><a href="#i2">Item 2. Properties</a></td></tr>
+      <tr><td><a href="#i3">Item 3. Legal Proceedings</a></td></tr>
+      </table>
+      <h2>Item 1. Business</h2><p>${"REAL_BUSINESS_BODY ".repeat(50)}</p>
+      <h2>Item 1A. Risk Factors</h2><p>${"REAL_RISK_BODY ".repeat(50)}</p>`;
+    const r1 = extractSection(html, { maxChars: 64 * 1024, section: "Item 1" });
+    expect(r1.sectionMissing).toBe(false);
+    expect(r1.markdown).toContain("REAL_BUSINESS_BODY");
+    const r1a = extractSection(html, { maxChars: 64 * 1024, section: "Item 1A" });
+    expect(r1a.sectionMissing).toBe(false);
+    expect(r1a.markdown).toContain("REAL_RISK_BODY");
+  });
+
+  it("shape 6 — a bare no-dot no-page list TOC does not become the body", () => {
+    const html = `
+      <div>Item 1. Business</div>
+      <div>Item 1A. Risk Factors</div>
+      <div>Item 2. Properties</div>
+      <div>Item 3. Legal Proceedings</div>
+      <p>${"front matter ".repeat(40)}</p>
+      <h2>Item 1A. Risk Factors</h2><p>${"REAL_RISK_BODY ".repeat(50)}</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1A" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown).toContain("REAL_RISK_BODY");
+  });
+
+  it("shape 7 — a >90-char multi-line page-numbered TOC row with no real body reports missing", () => {
+    // MAJOR: a verbose TOC row that wraps (>90 chars, contains a newline) with a page number
+    // escaped the earlier title-only clauses. Here the requested Item has ONLY a TOC row (its
+    // real body is not in the window) — return missing, never the TOC row.
+    const html = `
+      <div>Item 1. Business<br>${"and its many global operations ".repeat(6)}<br>4</div>
+      <div>Item 1A. Risk Factors<br>${"including market and credit risks ".repeat(6)}<br>14</div>
+      <h2>Item 1A. Risk Factors</h2><p>${"REAL_RISK_BODY ".repeat(50)}</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1" });
+    expect(r.sectionMissing).toBe(true);
+    expect(r.markdown).toBe("");
+  });
+
+  it("does NOT over-reject a real section whose body legitimately ends in a number", () => {
+    // The sharper page-number gate keys on a bare number ALONE on the final line (a page
+    // column), not a number inside a sentence — so real bodies ending in a year or a page
+    // reference still anchor.
+    const singleLine = `
+      <h2>Item 5. Market Information.</h2><p>Our common stock has traded on the Nasdaq Global Select Market under the symbol AAPL since 1980</p>
+      <h2>Item 6. Reserved.</h2><p>none</p>`;
+    const r5 = extractSection(singleLine, { maxChars: 64 * 1024, section: "Item 5" });
+    expect(r5.sectionMissing).toBe(false);
+    expect(r5.markdown).toContain("Nasdaq Global Select Market");
+    const incorp = `
+      <h2>Item 11. Executive Compensation.</h2><p>The information required by this item is incorporated by reference to the Proxy Statement, see page 27</p>
+      <h2>Item 12. Security Ownership.</h2><p>incorporated by reference</p>`;
+    const r11 = extractSection(incorp, { maxChars: 64 * 1024, section: "Item 11" });
+    expect(r11.sectionMissing).toBe(false);
+    expect(r11.markdown).toContain("incorporated by reference to the Proxy Statement");
+  });
+
   it("a two-column table TOC does not become the body", () => {
     const html = `
       <table>

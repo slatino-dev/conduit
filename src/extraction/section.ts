@@ -24,54 +24,46 @@ const DROP_BLOCKS = ["script", "style", "head"];
 const ITEM_HEADING_RE = /(?:^|\n)[ \t]*#{0,6}[ \t]*(item\s+\d{1,2}[a-z]?)\b/gi;
 
 /**
- * Table-of-contents discrimination.
+ * Table-of-contents discrimination — a COMPARATIVE mechanism.
  *
  * A real 10-K/10-Q lists its items twice in the leading byte window: once in the table of
- * contents ("Item N — Title — page-number" rows) and once as the actual section headings,
- * each followed by the section body. Keying on the FIRST "Item 1A" match returns the TOC
- * entry sliced to the next TOC item — a page-number stub — instead of the section prose.
+ * contents and once as the actual section headings, each followed by the section body.
+ * Keying on the FIRST "Item 1A" match returns the TOC entry — a title/page-number stub —
+ * instead of the section prose.
  *
- * A run-length signal (flag long tight clusters of headings) is NOT reliable: short TOCs
- * (<6 rows: 10-Q Part I, per-Part mini-TOCs) escape it, verbose-title rows split the run
- * below threshold, and runs of genuinely short real sections (10-Q Part II one-liners) get
- * falsely flagged. Instead this keys on a POSITIVE signal for a real heading — the text
- * between it and the next item heading is substantive body prose — combined with direct
- * detection of the TOC-entry SHAPE (dot leaders, or a bare trailing page number on an
- * otherwise title-only row). A TOC row fails the body test regardless of run length or gaps;
- * a genuine one-liner ("…Not applicable.") passes because its body is prose, not a page
- * number. When in doubt the anchor is rejected, so the caller pages forward via the cursor
- * rather than being handed a TOC row behind an authoritative citation.
+ * No purely LOCAL shape gate can split a TOC row from a real heading: a modern iXBRL TOC is
+ * linked titles with no page column, so after stripping the row is exactly "Item 1A. Risk
+ * Factors" — byte-identical to the real heading. The surviving signal is comparative: the
+ * TOC lists the label BEFORE the real heading, and only the real occurrence carries a
+ * substantive body between it and the next item heading. So among ALL matches of the wanted
+ * label we score each by its between-heading body and take the best; the TOC row, whose
+ * between-body is an empty title line (or a demoted page-number/dot-leader shape), always
+ * loses to the real heading. Local shape detection (dot leaders, or a page number alone on
+ * the final line) remains, but only as a HARD DEMOTION so a shape-y row cannot win — never
+ * to hide a section. When the best score is still below the anchor floor (every match looks
+ * title-only, e.g. only a TOC entry is in this window), the section is reported missing so
+ * the caller pages forward via the cursor — never handed a TOC row behind a citation.
  */
-/** Minimum between-heading body length for a confident anchor (rejects degenerate/empty spans). */
-const MIN_ANCHOR_BODY = 8;
-/** A between-heading span at or under this length is "title-only" — TOC-entry sized. */
-const TOC_ENTRY_MAX = 90;
-/** Dot leaders: a run of 3+ dots (optionally space-separated), e.g. "....." or ". . .". */
+/** Minimum body-prose length (chars after the heading's title line) for a confident anchor. */
+const MIN_ANCHOR_BODY = 3;
+/** Dot leaders connecting a TOC title to its page number, e.g. "....." or ". . .". */
 const DOT_LEADER_RE = /\.{3,}|(?:\.\s+){2,}\./;
-/** A bare page number ending the row: trailing digits after space or a dot leader. */
-const TRAILING_PAGE_RE = /[.\s·]\s*\d{1,4}\s*$/;
+/** A page number ALONE on the final line — the TOC page column after stripping (not an
+ *  in-sentence number, which has no preceding line break). */
+const PAGE_ON_OWN_LINE_RE = /\n[ \t]*\d{1,4}[ \t]*$/;
 
 /**
- * True when the text between an item heading and the next one has the SHAPE of a
- * table-of-contents entry rather than section body: it carries dot leaders, or it is a
- * title-only row (short, or a single line) ending in a bare page number.
+ * Body-prose score for a heading match: the length of the text AFTER the heading's own title
+ * line, up to the next item heading. A real section (even a one-liner like "Not applicable.")
+ * has body text on a following line; a TOC row is a single title line (score 0). A shape-y
+ * row — dot leaders, or a page number alone on the final line — is hard-demoted to 0 so it
+ * can never win the comparison even if its wrapped title inflates the raw length.
  */
-function isTocEntryBody(between: string): boolean {
-  if (DOT_LEADER_RE.test(between)) return true;
-  if (!TRAILING_PAGE_RE.test(between)) return false;
-  // Ends in a page number: a TOC row iff it is title-only — short, or one line with no
-  // paragraph break. Real body ending near a number keeps its multi-line/long structure.
-  return between.length <= TOC_ENTRY_MAX || !between.includes("\n");
-}
-
-/**
- * True when a heading match anchors a real section: the between-heading text is substantive
- * body prose, not a TOC entry. This is the sole TOC gate — run length and gaps are not used.
- */
-function isRealSectionBody(between: string): boolean {
-  const body = between.trim();
-  if (body.length < MIN_ANCHOR_BODY) return false;
-  return !isTocEntryBody(body);
+function bodyProseScore(between: string): number {
+  const trimmed = between.trim();
+  if (DOT_LEADER_RE.test(trimmed) || PAGE_ON_OWN_LINE_RE.test(trimmed)) return 0;
+  const nl = trimmed.indexOf("\n");
+  return nl === -1 ? 0 : trimmed.slice(nl + 1).trim().length;
 }
 
 /**
@@ -243,21 +235,25 @@ export function extractSection(
   while ((m = ITEM_HEADING_RE.exec(md)) !== null) {
     matches.push({ idx: m.index, end: m.index + m[0].length, label: m[1]!.trim() });
   }
-  // Anchor on the first match of the wanted label whose between-heading text is real section
-  // body (not a TOC entry). If every match for the label is a TOC entry, the real heading is
-  // beyond this window — report it missing so the caller pages forward via the cursor.
+  // Among ALL matches of the wanted label, anchor on the one with the most substantive
+  // between-heading body (the real section always out-scores its TOC row, which precedes it).
+  // If even the best is below the anchor floor — only a TOC entry is in this window — report
+  // the section missing so the caller pages forward via the cursor, never a TOC row.
+  let bestScore = -1;
   for (let k = 0; k < matches.length; k++) {
     const mk = matches[k]!;
     if (mk.label.toLowerCase().replace(/\s+/g, " ") !== wanted) continue;
     const spanEnd = k + 1 < matches.length ? matches[k + 1]!.idx : md.length;
-    if (!isRealSectionBody(md.slice(mk.end, spanEnd))) continue;
-    start = mk.idx;
-    startLabel = mk.label;
-    nextStart = spanEnd;
-    break;
+    const score = bodyProseScore(md.slice(mk.end, spanEnd));
+    if (score > bestScore) {
+      bestScore = score;
+      start = mk.idx;
+      startLabel = mk.label;
+      nextStart = spanEnd;
+    }
   }
 
-  if (start === -1) {
+  if (start === -1 || bestScore < MIN_ANCHOR_BODY) {
     return { markdown: "", sectionLabel: null, sectionMissing: true };
   }
   const body = md.slice(start, nextStart).trim().slice(0, maxChars);
