@@ -176,7 +176,9 @@ export async function getFilingSection(
     offset = cur.byte_offset;
     windowBytes = cur.window_bytes;
     document = cur.document; // resolved on the first page — warm pages skip index.json
-    if (cur.folder_cik !== undefined) folderCik = cur.folder_cik; // stay under the same folder
+    // Stay under the same folder. The cursor is HMAC-signed (server-minted), but re-run the
+    // CIK charset gate uniformly (invariant #2) before it reaches a path segment.
+    if (cur.folder_cik !== undefined) folderCik = Number(padCik10(cur.folder_cik));
   }
 
   // Resolve the primary document if the caller did not name one (first page only).

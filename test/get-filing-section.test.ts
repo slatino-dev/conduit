@@ -197,6 +197,25 @@ describe("get_filing_section tool", () => {
     expect(second.output.citation.url).toBe(`${SEC}/Archives/edgar/data/789019/${accNoDash}/${doc}`);
   });
 
+  it("rejects a signed cursor carrying an over-long folder_cik as QueryInvalid before any fetch", async () => {
+    // The cursor is HMAC-signed so only server-minted values arrive, but the folder CIK still
+    // passes the charset gate (invariant #2) before it can reach a path — a 12-digit value
+    // (valid nonneg int, but not a CIK) is rejected with no upstream fetch (no interceptor here).
+    const cursor = await encodeCursor(env.HASH_SALT!, {
+      byte_offset: 0,
+      window_bytes: 64,
+      document: "msft.htm",
+      folder_cik: 123456789012,
+    });
+    const res = await runGetFilingSection(
+      { accession_no: "0000950170-25-100238", document: "msft.htm", cursor },
+      ctx(),
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.code).toBe("QueryInvalid");
+  });
+
   it("maps an index 404 to FilingNotFound (audited as an error outcome)", async () => {
     const accNoDash = "000099999925000105";
     fetchMock.get(SEC).intercept({ path: `/Archives/edgar/data/999999/${accNoDash}/index.json`, method: "GET" }).reply(404, "");
