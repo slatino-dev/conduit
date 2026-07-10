@@ -24,45 +24,54 @@ const DROP_BLOCKS = ["script", "style", "head"];
 const ITEM_HEADING_RE = /(?:^|\n)[ \t]*#{0,6}[ \t]*(item\s+\d{1,2}[a-z]?)\b/gi;
 
 /**
- * Table-of-contents discrimination (see {@link markTocEntries}).
+ * Table-of-contents discrimination.
  *
- * A real 10-K/10-Q lists its items twice in the leading byte window: once in the
- * table of contents (a tight run of "Item N — Title — page-number" rows) and once as the
- * actual section headings, each followed by the section body. Keying on the FIRST "Item 1A"
- * match returns the TOC entry sliced to the next TOC item — a ~25-char stub — instead of
- * the section prose. The distinguishing structural signal that survives real filings: TOC
- * entries appear as a LONG run of item headings packed tightly together, whereas a real
- * heading is separated from the next item heading by the section's body text.
+ * A real 10-K/10-Q lists its items twice in the leading byte window: once in the table of
+ * contents ("Item N — Title — page-number" rows) and once as the actual section headings,
+ * each followed by the section body. Keying on the FIRST "Item 1A" match returns the TOC
+ * entry sliced to the next TOC item — a page-number stub — instead of the section prose.
  *
- * `TOC_MAX_GAP` — two adjacent item headings closer than this (in stripped-markdown chars)
- * are "linked". Sized above the longest observed TOC title-row gap (Apple's longest is
- * ~123 chars) with margin; real section bodies are thousands of chars, far above it.
- * `TOC_MIN_RUN` — a linked run at least this long is a table of contents, not a handful of
- * genuinely short consecutive sections. A real 10-K TOC lists ~15–20 items in one run; a
- * body region rarely chains this many short sections. Both are deliberately generous: the
- * run-length requirement, not the gap, is what prevents a few short real sections (e.g.
- * "Item 1B. None.") from being misread as a TOC.
+ * A run-length signal (flag long tight clusters of headings) is NOT reliable: short TOCs
+ * (<6 rows: 10-Q Part I, per-Part mini-TOCs) escape it, verbose-title rows split the run
+ * below threshold, and runs of genuinely short real sections (10-Q Part II one-liners) get
+ * falsely flagged. Instead this keys on a POSITIVE signal for a real heading — the text
+ * between it and the next item heading is substantive body prose — combined with direct
+ * detection of the TOC-entry SHAPE (dot leaders, or a bare trailing page number on an
+ * otherwise title-only row). A TOC row fails the body test regardless of run length or gaps;
+ * a genuine one-liner ("…Not applicable.") passes because its body is prose, not a page
+ * number. When in doubt the anchor is rejected, so the caller pages forward via the cursor
+ * rather than being handed a TOC row behind an authoritative citation.
  */
-const TOC_MAX_GAP = 300;
-const TOC_MIN_RUN = 6;
+/** Minimum between-heading body length for a confident anchor (rejects degenerate/empty spans). */
+const MIN_ANCHOR_BODY = 8;
+/** A between-heading span at or under this length is "title-only" — TOC-entry sized. */
+const TOC_ENTRY_MAX = 90;
+/** Dot leaders: a run of 3+ dots (optionally space-separated), e.g. "....." or ". . .". */
+const DOT_LEADER_RE = /\.{3,}|(?:\.\s+){2,}\./;
+/** A bare page number ending the row: trailing digits after space or a dot leader. */
+const TRAILING_PAGE_RE = /[.\s·]\s*\d{1,4}\s*$/;
 
 /**
- * Flag which item-heading matches belong to a table-of-contents cluster: any maximal run of
- * `TOC_MIN_RUN`+ consecutive headings each within `TOC_MAX_GAP` of the next. The last match
- * has no successor, so it is treated as isolated (gap = ∞) and never flagged on its own.
+ * True when the text between an item heading and the next one has the SHAPE of a
+ * table-of-contents entry rather than section body: it carries dot leaders, or it is a
+ * title-only row (short, or a single line) ending in a bare page number.
  */
-function markTocEntries(matches: { idx: number; label: string }[]): boolean[] {
-  const toc = new Array<boolean>(matches.length).fill(false);
-  const gapAfter = (k: number): number =>
-    k + 1 < matches.length ? matches[k + 1]!.idx - matches[k]!.idx : Infinity;
-  let i = 0;
-  while (i < matches.length) {
-    let j = i;
-    while (j + 1 < matches.length && gapAfter(j) <= TOC_MAX_GAP) j++;
-    if (j - i + 1 >= TOC_MIN_RUN) for (let k = i; k <= j; k++) toc[k] = true;
-    i = j + 1;
-  }
-  return toc;
+function isTocEntryBody(between: string): boolean {
+  if (DOT_LEADER_RE.test(between)) return true;
+  if (!TRAILING_PAGE_RE.test(between)) return false;
+  // Ends in a page number: a TOC row iff it is title-only — short, or one line with no
+  // paragraph break. Real body ending near a number keeps its multi-line/long structure.
+  return between.length <= TOC_ENTRY_MAX || !between.includes("\n");
+}
+
+/**
+ * True when a heading match anchors a real section: the between-heading text is substantive
+ * body prose, not a TOC entry. This is the sole TOC gate — run length and gaps are not used.
+ */
+function isRealSectionBody(between: string): boolean {
+  const body = between.trim();
+  if (body.length < MIN_ANCHOR_BODY) return false;
+  return !isTocEntryBody(body);
 }
 
 /**
@@ -228,24 +237,24 @@ export function extractSection(
   let startLabel: string | null = null;
   let nextStart = md.length;
   let m: RegExpExecArray | null;
-  const matches: { idx: number; label: string }[] = [];
+  // `end` is the offset just past the matched label, so the between-heading span used for the
+  // TOC/anchor test excludes the "Item N" token itself (its title + body remain).
+  const matches: { idx: number; end: number; label: string }[] = [];
   while ((m = ITEM_HEADING_RE.exec(md)) !== null) {
-    matches.push({ idx: m.index, label: m[1]!.trim() });
+    matches.push({ idx: m.index, end: m.index + m[0].length, label: m[1]!.trim() });
   }
-  // Skip table-of-contents entries (a tight run of item headings) and anchor on the real
-  // section heading, whose body text separates it from the next item heading. If only TOC
-  // entries for the wanted label are present, the real heading is beyond this window — report
-  // it missing so the caller pages forward via the continuation cursor.
-  const isToc = markTocEntries(matches);
+  // Anchor on the first match of the wanted label whose between-heading text is real section
+  // body (not a TOC entry). If every match for the label is a TOC entry, the real heading is
+  // beyond this window — report it missing so the caller pages forward via the cursor.
   for (let k = 0; k < matches.length; k++) {
     const mk = matches[k]!;
-    if (isToc[k]) continue;
-    if (mk.label.toLowerCase().replace(/\s+/g, " ") === wanted) {
-      start = mk.idx;
-      startLabel = mk.label;
-      nextStart = k + 1 < matches.length ? matches[k + 1]!.idx : md.length;
-      break;
-    }
+    if (mk.label.toLowerCase().replace(/\s+/g, " ") !== wanted) continue;
+    const spanEnd = k + 1 < matches.length ? matches[k + 1]!.idx : md.length;
+    if (!isRealSectionBody(md.slice(mk.end, spanEnd))) continue;
+    start = mk.idx;
+    startLabel = mk.label;
+    nextStart = spanEnd;
+    break;
   }
 
   if (start === -1) {

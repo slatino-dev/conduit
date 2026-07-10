@@ -128,3 +128,107 @@ describe("extractSection", () => {
     console.log(JSON.stringify({ workerd_extract_1mib_ms: Number(elapsed.toFixed(3)) }));
   });
 });
+
+/**
+ * TOC discrimination — the four realistic shapes a fresh-context review reproduced against
+ * the first TOC heuristic (run-length flagging), each of which either returned a TOC row as
+ * body (wrong content behind an authoritative citation — the worst failure) or hid a real
+ * section. The anchor test is a POSITIVE body signal + direct TOC-entry-shape detection, so
+ * these are independent of run length and gaps. Principle: when in doubt, fail toward missing
+ * (the caller pages via cursor), never toward returning a TOC row.
+ */
+describe("extractSection TOC discrimination", () => {
+  it("shape 1 — a short (<6-entry) dot-leader TOC does not become the body", () => {
+    // BLOCKER: a 10-Q Part I or a per-Part mini-TOC has ~4 entries; run-length never flags it.
+    const html = `
+      <div>TABLE OF CONTENTS</div>
+      <div>Item 1. Business ................ 1</div>
+      <div>Item 2. Properties ............. 10</div>
+      <div>Item 3. Legal Proceedings ...... 12</div>
+      <div>Item 7. MD&A ................... 28</div>
+      <p>${"front matter ".repeat(40)}</p>
+      <h2>Item 1. Business</h2><p>${"REAL_BUSINESS_BODY ".repeat(50)}</p>
+      <h2>Item 2. Properties</h2><p>real props</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown).toContain("REAL_BUSINESS_BODY");
+    expect(r.markdown).not.toContain("................"); // not the dot-leader TOC row
+  });
+
+  it("shape 2 — a verbose-title TOC row (>300-char row) does not become the body", () => {
+    // BLOCKER: long titles split the run below the flag threshold, so the TOC row itself was
+    // returned. It is still a TOC entry: one line, no body prose, ends in a page number.
+    const html = `
+      <div>Item 1. Business ${"and subsidiaries and operations ".repeat(12)} 1</div>
+      <div>Item 1A. Risk Factors ${"including market and credit conditions ".repeat(12)} 14</div>
+      <div>Item 2. Properties ${"owned and leased worldwide ".repeat(12)} 26</div>
+      <h2>Item 1A. Risk Factors</h2><p>${"REAL_RISK_BODY ".repeat(50)}</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1A" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown).toContain("REAL_RISK_BODY");
+    expect(r.markdown).not.toContain("including market and credit"); // not the verbose TOC row
+  });
+
+  it("shape 3 — a real heading within 300 chars of the TOC tail is NOT hidden", () => {
+    // MAJOR regression the run-length code introduced: the real Item 1 (Business!) got absorbed
+    // into the TOC run and reported missing. The body signal anchors it regardless of proximity.
+    const html = `
+      <div>Item 1. Business 1</div><div>Item 1A. Risk 5</div><div>Item 2. Props 20</div>
+      <div>Item 3. Legal 25</div><div>Item 4. Mine 26</div><div>Item 5. Market 27</div>
+      <h2>Item 1. Business</h2><p>${"REAL_BUSINESS_BODY ".repeat(80)}</p>
+      <h2>Item 1A. Risk Factors</h2><p>real risk</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown).toContain("REAL_BUSINESS_BODY");
+  });
+
+  it("shape 4 — a run of 6-7 genuine short one-liner sections is NOT flagged as a TOC", () => {
+    // MAJOR: 10-Q Part II is 6-7 real one-liners ("Item 4. Mine Safety… Not applicable."). The
+    // run-length code flagged the whole run and hid every section. Each has real (short) prose.
+    const html = `
+      <h2>Item 1. Legal Proceedings.</h2><p>PROSE_LEGAL no material changes.</p>
+      <h2>Item 1A. Risk Factors.</h2><p>PROSE_RISK no material changes from the Annual Report.</p>
+      <h2>Item 2. Unregistered Sales of Equity Securities.</h2><p>PROSE_SALES none this quarter.</p>
+      <h2>Item 3. Defaults Upon Senior Securities.</h2><p>PROSE_DEFAULTS none.</p>
+      <h2>Item 4. Mine Safety Disclosures.</h2><p>PROSE_MINE not applicable.</p>
+      <h2>Item 5. Other Information.</h2><p>PROSE_OTHER none.</p>
+      <h2>Item 6. Exhibits.</h2><p>PROSE_EXHIBITS see the exhibit index.</p>`;
+    const r2 = extractSection(html, { maxChars: 64 * 1024, section: "Item 2" });
+    expect(r2.sectionMissing).toBe(false);
+    expect(r2.markdown).toContain("PROSE_SALES");
+    const r5 = extractSection(html, { maxChars: 64 * 1024, section: "Item 5" });
+    expect(r5.sectionMissing).toBe(false);
+    expect(r5.markdown).toContain("PROSE_OTHER");
+    const r4 = extractSection(html, { maxChars: 64 * 1024, section: "Item 4" });
+    expect(r4.markdown).toContain("not applicable"); // "Not applicable." one-liner anchors
+  });
+
+  it("a TOC-only window (no real heading yet) reports missing so the caller pages forward", () => {
+    // Wrong content is worse than SectionNotFound: if only TOC entries are present, the real
+    // heading is beyond this window — report it missing rather than return a TOC row.
+    const html = `
+      <div>Item 1. Business ................ 1</div>
+      <div>Item 1A. Risk Factors .......... 14</div>
+      <div>Item 2. Properties ............. 26</div>
+      <div>Item 3. Legal Proceedings ...... 30</div>
+      <div>Item 7. MD&A ................... 40</div>
+      <div>Item 8. Financial Statements ... 60</div>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1A" });
+    expect(r.sectionMissing).toBe(true);
+    expect(r.markdown).toBe("");
+  });
+
+  it("a two-column table TOC does not become the body", () => {
+    const html = `
+      <table>
+      <tr><td>Item 1. Business</td><td>1</td><td>Item 5. Market for Stock</td><td>26</td></tr>
+      <tr><td>Item 2. Properties</td><td>10</td><td>Item 6. Reserved</td><td>27</td></tr>
+      <tr><td>Item 3. Legal Proceedings</td><td>12</td><td>Item 7. MD&A</td><td>28</td></tr>
+      </table>
+      <h2>Item 1. Business</h2><p>${"REAL_BUSINESS_BODY ".repeat(60)}</p>
+      <h2>Item 2. Properties</h2><p>real properties</p>`;
+    const r = extractSection(html, { maxChars: 64 * 1024, section: "Item 1" });
+    expect(r.sectionMissing).toBe(false);
+    expect(r.markdown).toContain("REAL_BUSINESS_BODY");
+  });
+});
